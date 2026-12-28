@@ -1,13 +1,10 @@
 """Pecron-vakt: övervakning i en tråd, webbgränssnitt i de andra."""
 import csv
 import io
-import json
 import os
 import secrets
 import threading
 import time
-import urllib.parse
-import urllib.request
 from datetime import timedelta
 
 from flask import Flask, Response, jsonify, request, send_from_directory, session
@@ -452,7 +449,7 @@ def pecron_login():
 
 @app.post("/api/pecron/valj")
 def pecron_valj():
-    from cloud_api import get_product_tsl
+    from cloud_api import get_auth_key, get_product_tsl
     konto = pecronkonton.get(request.json.get("id"))
     if not konto or time.time() - konto[0] > 900:
         raise Ogiltigt("Inloggningen har gått ut. Logga in hos Pecron igen.")
@@ -460,16 +457,12 @@ def pecron_valj():
     e = next((x for x in enheter if x["device_key"] == request.json.get("nyckel")), None)
     if not e:
         raise Ogiltigt("Välj en enhet.")
-    # Bara läsning. Vi skapar aldrig en ny nyckel, det kan störa appen.
-    req = urllib.request.Request(region["base_url"] + "/v2/binding/enduserapi/getAuthKey",
-                                 urllib.parse.urlencode({"pk": e["product_key"], "dk": e["device_key"]}).encode(),
-                                 {"Content-Type": "application/x-www-form-urlencoded", "Authorization": token})
+    # Frågar getAuthKey först och regenerateAuthKey om det nekas. Det senare är samma anrop som tillverkarens app gör.
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            svar = json.loads(r.read())
-        auth = svar["data"]["authKey"]
-    except Exception:
-        raise Ogiltigt("Pecron lämnade inte ut den lokala nyckeln.") from None
+        auth = get_auth_key(token, region, e["product_key"], e["device_key"])
+    except Exception as fel:
+        logg(f"Pecron lämnade inte ut den lokala nyckeln: {fel}")
+        raise Ogiltigt(f"Pecron lämnade inte ut den lokala nyckeln. Svar: {str(fel)[:150]}") from None
     tsl = get_product_tsl(token, region, e["product_key"])
     with installningslas:
         i = lager.installningar()
