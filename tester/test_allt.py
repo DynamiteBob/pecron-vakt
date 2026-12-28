@@ -226,9 +226,13 @@ def test_avbrott_och_signal(k, monkeypatch):
     serie = [x for x in serie for _ in range(3)]
     while serie: o.ett_varv(); klocka[0] += 20
     assert os.path.exists(os.path.join(SIG, "stang-av"))
-    sparade = A.lager.rader("SELECT ts FROM matning ORDER BY ts"); assert {b["ts"] - a["ts"] for a, b in zip(sparade, sparade[1:])} == {60}
+    sparade = A.lager.rader("SELECT ts FROM matning ORDER BY ts"); assert {b["ts"] - a["ts"] for a, b in zip(sparade, sparade[1:])} == {20}
     a = A.lager.rader("SELECT * FROM avbrott"); assert len(a) == 1 and a[0]["pct_start"] == 100 and a[0]["pct_min"] == 15 and a[0]["slut"] and a[0]["wh"] > 1000
     A.Overvakning(lambda p: None); assert not os.path.exists(os.path.join(SIG, "stang-av"))   # rensas vid start
     n = klocka[0]; h = A.lager.historik(int(n - 86400), int(n)); assert h and min(x["pct"] for x in h) < 20
+    tatt = A.lager.historik(int(n - 3 * 3600), int(n), 1100, 20); assert [b["ts"] - a["ts"] for a, b in zip(tatt, tatt[1:])] == [20] * (len(tatt) - 1)
+    A.lager.rensa(A.lager.installningar(), n); assert len(A.lager.rader("SELECT ts FROM matning")) == len(sparade)      # det senaste dygnet rörs inte
+    A.lager.rensa(A.lager.installningar(), n + 2 * 86400); glesa = A.lager.rader("SELECT ts FROM matning ORDER BY ts")
+    assert len({x["ts"] // 60 for x in glesa}) == len(glesa) == len({x["ts"] // 60 for x in sparade})                    # sedan ett värde i minuten
     A.lager.rensa(A.lager.installningar(), n + 91 * 86400)
     assert not A.lager.rader("SELECT * FROM matning") and A.lager.historik(int(n - 86400 * 30), int(n + 91 * 86400))   # timvärden kvar

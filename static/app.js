@@ -3,10 +3,12 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const el = (tagg, egenskaper = {}, ...barn) => { const e = Object.assign(document.createElement(tagg), egenskaper); e.append(...barn); return e; };
 const tal = (v, d = 0) => v == null ? '–' : v.toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const tid = (ts) => new Date(ts * 1000).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const tidsek = (ts) => new Date(ts * 1000).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'medium' });
 const varaktighet = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 async function api(vag, metod = 'GET', data) {
   const o = { method: metod, headers: {} };
+  if (metod === 'GET') o.signal = AbortSignal.timeout(20000);      // en hämtning som hänger sig, till exempel efter viloläge, får inte bli kvar
   if (metod !== 'GET') { o.headers = { 'Content-Type': 'application/json', 'X-Pecron-Vakt': '1' }; o.body = JSON.stringify(data || {}); }
   let r;
   try { r = await fetch('/api/' + vag, o); } catch { throw new Error('Ingen kontakt med Pecron-vakten.'); }
@@ -45,22 +47,24 @@ function rutt() {
   const s = sidor.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'oversikt';
   sidor.forEach((x) => { $('#' + x).hidden = x !== s; });
   $$('nav a').forEach((a) => a.hash.slice(1) === s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  ({ oversikt: () => { visaNu(); visaGrafer(); }, handelser: visaHandelser, installningar: visaInstallningar })[s]();
+  ({ oversikt: () => { uppdatera(true); }, handelser: visaHandelser, installningar: visaInstallningar })[s]();
 }
 addEventListener('hashchange', () => { rutt(); scrollTo(0, 0); });
 
 /* ---------- översikt ---------- */
 const STATUS = { normal: ['✓', 'Allt normalt', 'god'], laddar: ['⚡', 'Laddar', 'god'], avbrott: ['!', 'Går på batteri', 'kritisk'],
   'ingen-kontakt': ['?', 'Ingen kontakt med Pecron', 'varning'], vantar: ['…', 'Väntar på första avläsningen', 'varning'], 'ej-kopplad': ['…', 'Pecron är inte kopplad än', 'varning'] };
+let nuTs = null;                                 // tiden för den senaste avläsningen
 async function visaNu() {
   let n; try { n = await api('nu'); } catch (e) { $('#status').textContent = e.message; return; }
+  nuTs = n.ts;
   const [ikon, text, s] = STATUS[n.status], m = n.matning || {};
   $('#statusikon').textContent = ikon; $('#statusikon').dataset.s = s; $('#status').textContent = text;
   document.title = (m.pct != null ? `${m.pct} % · ` : '') + 'Pecron-vakt';
   $('#pct').textContent = tal(m.pct);
   $('#fyllning').style.width = (m.pct || 0) + '%';
   $('#gransstang').style.left = n.nivaer.stang + '%'; $('#granslag').style.left = n.nivaer.lag + '%';
-  $('#under').textContent = (n.ts ? `Avläst ${tid(n.ts)}. ` : '') + `Strecken visar lågt batteri (${n.nivaer.lag} %) och avstängning (${n.nivaer.stang} %).`;
+  $('#under').textContent = (n.ts ? `Avläst ${tidsek(n.ts)}. ` : '') + `Strecken visar lågt batteri (${n.nivaer.lag} %) och avstängning (${n.nivaer.stang} %).`;
   $('#volt').textContent = m.volt == null ? '–' : tal(m.volt, 1) + ' V';
   $('#temp').textContent = m.temp == null ? '–' : tal(m.temp) + ' °C';
   $('#inn').textContent = m.inn == null ? '–' : tal(m.inn) + ' W';
@@ -83,45 +87,53 @@ const GRAFER = [
   { rubrik: 'Effekt', enhet: 'W', d: 0, serier: [['ut', 'Ut', '--bla'], ['inn', 'In', '--orange']], noll: true, minst: 50 },
   { rubrik: 'Temperatur', enhet: '°C', d: 0, serier: [['temp', 'Batteriet', '--bla']], minst: 10 },
 ];
-let dagar = 0.125, ritade = [], hist = null, hamtning = 0;
+let dagar = 0.125, ritade = [], hist = null, hamtning = 0, ritad = {};
 async function visaGrafer() {
-  const nr = ++hamtning; let h;
-  try { h = await api('historik?dagar=' + dagar); } catch { return; }
+  const nr = ++hamtning, d = dagar, ts = nuTs; let h;
+  try { h = await api('historik?dagar=' + d); } catch { return; }
   if (nr !== hamtning) return;
-  hist = h; $('#csv').href = '/api/historik.csv?dagar=' + dagar; rita(); tabell();
+  hist = h; $('#csv').href = '/api/historik.csv?dagar=' + d;
+  // Samma period: byt bara värdena, så att sidan inte hoppar och markören i grafen står kvar.
+  if (ritad.dagar === d && ritad.antal > 2 && hist.ts.length > 2) ritade.forEach((u) => u.nyaVarden()); else rita();
+  ritad = { dagar: d, ts, antal: hist.ts.length, nar: Date.now() }; tabell();
 }
 function rita() {
   ritade.forEach((u) => u.destroy()); ritade = [];
   const g = $('#grafer'); g.replaceChildren();
   $('#tomt').hidden = hist.ts.length > 0; if (!hist.ts.length) return;
+  for (const def of GRAFER) graf(def, g);
+}
+function punkter(def) {
   const steg = hist.ts.length > 1 ? Math.min(...hist.ts.slice(1).map((t, i) => t - hist.ts[i])) : 60;
   const ts = [], index = [];                       // luckor i mätningen ska synas som luckor
   hist.ts.forEach((t, i) => { if (i && t - hist.ts[i - 1] > steg * 5) { ts.push(hist.ts[i - 1] + steg); index.push(-1); } ts.push(t); index.push(i); });
-  for (const def of GRAFER) {
-    const avlas = el('p'), plats = el('div'), ruta = el('div', { className: 'graf' }, el('h3', { textContent: `${def.rubrik}, ${def.enhet}` }), avlas, plats);
-    g.append(ruta);
-    const data = [ts, ...def.serier.map(([k]) => index.map((i) => i < 0 ? null : hist[k][i]))];
-    const visa = (i) => {
-      avlas.replaceChildren(...def.serier.flatMap(([, namn, f], n) => { const m = el('i'); m.style.background = css(f);
-        return [m, `${namn} ${tal(data[n + 1][i], def.d)} ${def.enhet}   `]; }), i === ts.length - 1 ? '' : tid(ts[i]));
-    };
-    const axel = { stroke: css('--dampad'), grid: { stroke: css('--linje'), width: 1 }, ticks: { show: false }, font: '12px system-ui' };
-    const u = new uPlot({
-      width: plats.clientWidth, height: 210, legend: { show: false },
-      cursor: { sync: { key: 'pecron' }, drag: { x: false, y: false }, points: { size: 9 } },
-      scales: { x: { range: () => [hist.fran, hist.till] }, y: { range: (_, lo, hi) => {
-        if (def.skala) return def.skala(); if (lo == null) return [0, 1];
-        const mitt = (lo + hi) / 2, halv = Math.max((hi - lo) * 0.6, def.minst / 2);
-        return def.noll ? [0, Math.max(hi * 1.1, def.minst)] : [mitt - halv, mitt + halv]; } } },
-      axes: [{ ...axel, grid: { show: false }, space: 60, values: (_, v) => v.map((t) => { const d = new Date(t * 1000);
-        return dagar <= 1 ? d.toLocaleTimeString('sv-SE', { timeStyle: 'short' }) : dagar <= 30 ? d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) : d.toLocaleDateString('sv-SE', { month: 'short', year: '2-digit' }); }),
-        ...(dagar > 1 ? { incrs: (dagar <= 30 ? [1, 2, 3, 7] : [30.44, 61, 91]).map((d) => d * 86400) } : {}) },
-      { ...axel, size: 48, values: (_, v) => v.map((x) => tal(x, def.d && v.length > 1 && v[1] - v[0] < 1 ? 1 : 0)) }],
-      series: [{}, ...def.serier.map(([, , f]) => ({ stroke: css(f), width: 2, points: { show: ts.length < 3 } }))],
-      hooks: { setCursor: [(p) => visa(p.cursor.idx ?? ts.length - 1)] },
-    }, data, plats);
-    ritade.push(u); visa(ts.length - 1);
-  }
+  return [ts, ...def.serier.map(([k]) => index.map((i) => i < 0 ? null : hist[k][i]))];
+}
+function graf(def, g) {
+  let data = punkter(def);
+  const avlas = el('p'), plats = el('div'), ruta = el('div', { className: 'graf' }, el('h3', { textContent: `${def.rubrik}, ${def.enhet}` }), avlas, plats);
+  g.append(ruta);
+  const visa = (i) => {
+    avlas.replaceChildren(...def.serier.flatMap(([, namn, f], n) => { const m = el('i'); m.style.background = css(f);
+      return [m, `${namn} ${tal(data[n + 1][i], def.d)} ${def.enhet}   `]; }), i === data[0].length - 1 ? '' : (dagar <= 0.25 ? tidsek : tid)(data[0][i]));
+  };
+  const axel = { stroke: css('--dampad'), grid: { stroke: css('--linje'), width: 1 }, ticks: { show: false }, font: '12px system-ui' };
+  const u = new uPlot({
+    width: plats.clientWidth, height: 210, legend: { show: false },
+    cursor: { sync: { key: 'pecron' }, drag: { x: false, y: false }, points: { size: 9 } },
+    scales: { x: { range: () => [hist.fran, hist.till] }, y: { range: (_, lo, hi) => {
+      if (def.skala) return def.skala(); if (lo == null) return [0, 1];
+      const mitt = (lo + hi) / 2, halv = Math.max((hi - lo) * 0.6, def.minst / 2);
+      return def.noll ? [0, Math.max(hi * 1.1, def.minst)] : [mitt - halv, mitt + halv]; } } },
+    axes: [{ ...axel, grid: { show: false }, space: 60, values: (_, v) => v.map((t) => { const d = new Date(t * 1000);
+      return dagar <= 1 ? d.toLocaleTimeString('sv-SE', { timeStyle: 'short' }) : dagar <= 30 ? d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) : d.toLocaleDateString('sv-SE', { month: 'short', year: '2-digit' }); }),
+      ...(dagar > 1 ? { incrs: (dagar <= 30 ? [1, 2, 3, 7] : [30.44, 61, 91]).map((d) => d * 86400) } : {}) },
+    { ...axel, size: 48, values: (_, v) => v.map((x) => tal(x, def.d && v.length > 1 && v[1] - v[0] < 1 ? 1 : 0)) }],
+    series: [{}, ...def.serier.map(([, , f]) => ({ stroke: css(f), width: 2, points: { show: data[0].length < 3 } }))],
+    hooks: { setCursor: [(p) => visa(p.cursor.idx ?? data[0].length - 1)] },
+  }, data, plats);
+  u.nyaVarden = () => { data = punkter(def); u.setData(data); visa(u.cursor.idx ?? data[0].length - 1); };
+  ritade.push(u); visa(data[0].length - 1);
 }
 let bredd = innerWidth, omrita;
 addEventListener('resize', () => { if (innerWidth === bredd) return; bredd = innerWidth; clearTimeout(omrita); omrita = setTimeout(() => hist && !$('#oversikt').hidden && rita(), 150); });
@@ -140,8 +152,14 @@ $('#tabell').addEventListener('toggle', tabell);
 $('#alla').addEventListener('toggle', async () => { if ($('#alla').open) $('#alla pre').textContent = JSON.stringify(await api('alla-varden'), null, 2); });
 $('#period').addEventListener('click', (h) => { const b = h.target.closest('button'); if (!b) return; dagar = +b.dataset.d;
   $$('#period button').forEach((x) => x.setAttribute('aria-pressed', x === b)); visaGrafer(); });
-let varv = 0;
-setInterval(() => { if ($('#inne').hidden || $('#oversikt').hidden || document.hidden) return; visaNu(); if (++varv % 12 === 0) visaGrafer(); }, 10000);
+// 3 h och 6 h ritas om vid varje ny avläsning, längre perioder en gång i minuten. I bakgrunden vilar sidan och hämtar allt när den visas igen.
+async function uppdatera(allt) {
+  if ($('#inne').hidden || $('#oversikt').hidden || document.hidden) return;
+  await visaNu();
+  if (allt || (dagar <= 0.25 ? nuTs !== ritad.ts : Date.now() - ritad.nar >= 60000)) await visaGrafer();
+}
+setInterval(() => uppdatera(false), 5000);
+document.addEventListener('visibilitychange', () => uppdatera(true));
 
 /* ---------- händelser ---------- */
 const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };

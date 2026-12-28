@@ -32,7 +32,6 @@ class Overvakning:
         self.las_pecron = las
         self.senaste = None
         self.senast_ts = None
-        self.sparad = 0                       # databasen får ett värde i minuten, inte varje avläsning
         self.fel = None
         self.nu_direkt = threading.Event()
         self.lucka = threading.Lock()
@@ -72,9 +71,7 @@ class Overvakning:
             if m:
                 fore = self.senast_ts
                 self.senaste, self.senast_ts = m, nu
-                if nu - self.sparad >= 55:
-                    lager.matning(nu, m)
-                    self.sparad = nu
+                lager.matning(nu, m)
                 if self.v.avbrott and fore:
                     lager.kor("UPDATE avbrott SET pct_min=min(pct_min,?), wh=wh+? WHERE slut IS NULL",
                               m["pct"], (m["ut"] or 0) * min(nu - fore, 300) / 3600)
@@ -282,7 +279,7 @@ def period():
 @app.get("/api/historik")
 def historik():
     fran, till = period()
-    r = lager.historik(fran, till)
+    r = lager.historik(fran, till, 1100, INTERVALL) if till - fran <= 6 * 3600 else lager.historik(fran, till)
     return jsonify(fran=fran, till=till, **{k: [x[k] for x in r] for k in ("ts", "pct", "pct_min", "volt", "temp", "inn", "ut")})
 
 

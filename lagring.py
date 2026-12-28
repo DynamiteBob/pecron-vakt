@@ -5,6 +5,8 @@ import sqlite3
 import threading
 import time
 
+TATT = 86400          # sekunder som varje avläsning sparas. Därefter glesas de ut till ett värde i minuten.
+
 FORVALT = {
     "pecron": {"ip": "", "namn": "", "product_key": "", "device_key": "", "auth_key": "", "tsl": {}},
     "telegram": {"token": "", "chatt": ""},
@@ -90,13 +92,14 @@ class Lager:
     def handelse(self, typ, text, ts=None):
         self.kor("INSERT INTO handelse(ts,typ,text) VALUES(?,?,?)", int(ts or time.time()), typ, text)
 
-    def historik(self, fran, till, punkter=700):
-        """Minutvärden när de finns, annars timvärden. Glesas ut till högst så här många punkter."""
+    def historik(self, fran, till, punkter=700, tatast=60):
+        """Minutvärden när de finns, annars timvärden. Glesas ut till högst så här många punkter.
+        tatast är minsta antal sekunder mellan punkterna."""
         aldst = self.kor("SELECT min(ts) t FROM matning")[0]["t"]
         minut = aldst is not None and (fran >= aldst or till - fran <= 8 * 86400
                                        or not self.kor("SELECT 1 FROM timme WHERE ts<? LIMIT 1", aldst - 3600))
         tabell, minsta = ("matning", "min(pct)") if minut else ("timme", "min(pct_min)")
-        steg = max(60 if minut else 3600, (till - fran) // punkter)
+        steg = max(tatast if minut else 3600, (till - fran) // punkter)
         return self.rader(f"""SELECT ts/?*? ts, avg(pct) pct, {minsta} pct_min, avg(volt) volt, avg(temp) temp,
                               avg(inn) inn, avg(ut) ut FROM {tabell} WHERE ts>=? AND ts<=? GROUP BY ts/? ORDER BY 1""",
                           steg, steg, fran, till, steg)
@@ -105,6 +108,9 @@ class Lager:
         nu = int(nu or time.time())
         s = i["sparas"]
         self.kor("DELETE FROM matning WHERE ts<?", nu - s["minuter_dagar"] * 86400)
+        fran, till = nu - TATT - 30 * 86400, (nu - TATT) // 60 * 60
+        self.kor("DELETE FROM matning WHERE ts>=? AND ts<? AND ts NOT IN "
+                 "(SELECT min(ts) FROM matning WHERE ts>=? AND ts<? GROUP BY ts/60)", fran, till, fran, till)
         self.kor("DELETE FROM timme WHERE ts<?", nu - int(s["timmar_ar"] * 365.25 * 86400))
         self.kor("DELETE FROM utskick WHERE ts<? AND status!='kö'", nu - 365 * 86400)
         self.kor("DELETE FROM handelse WHERE ts<?", nu - int(s["timmar_ar"] * 365.25 * 86400))
