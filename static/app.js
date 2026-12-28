@@ -83,7 +83,7 @@ const GRAFER = [
   { rubrik: 'Effekt', enhet: 'W', d: 0, serier: [['ut', 'Ut', '--bla'], ['inn', 'In', '--orange']], noll: true, minst: 50 },
   { rubrik: 'Temperatur', enhet: '°C', d: 0, serier: [['temp', 'Batteriet', '--bla']], minst: 10 },
 ];
-let dagar = 1, ritade = [], hist = null, hamtning = 0;
+let dagar = 0.125, ritade = [], hist = null, hamtning = 0;
 async function visaGrafer() {
   const nr = ++hamtning; let h;
   try { h = await api('historik?dagar=' + dagar); } catch { return; }
