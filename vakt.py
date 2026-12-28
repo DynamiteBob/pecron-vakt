@@ -1,18 +1,50 @@
 """Avläsning och bedömning. Skriver aldrig något till Pecron."""
 from collections import deque
 
+INTERVALL = 20       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
+
+
+class Forbindelse:
+    """Håller anslutningen till Pecron öppen mellan avläsningarna.
+
+    Pecron klarar bara några få anslutningar åt gången och tappar avläsningar om man ansluter på nytt så här tätt.
+    Den stänger själv anslutningar som är overksamma i ungefär 30 sekunder.
+    """
+    def __init__(self):
+        self.t = self.till = None
+
+    def las(self, p):
+        from local_transport import LocalTransport
+        till = (p["ip"], p["auth_key"], p["device_key"], p.get("tsl") or None)
+        if till != self.till:
+            self.stang()
+            self.t, self.till = LocalTransport(till[0], till[1], device_key=till[2], controls=till[3]), till
+        kv = {}
+        try:
+            if self.t.connected:
+                kv = self.t.read_status()
+            if not kv:                       # ny eller tappad anslutning: ett försök till, från början
+                self.t.disconnect()
+                kv = self.t.read_status() if self.t.connect() else {}
+        finally:
+            if not kv:
+                self.t.disconnect()
+        return kv
+
+    def stang(self):
+        if self.t:
+            self.t.disconnect()
+
+
+forbindelse = Forbindelse()
+
 
 def las_pecron(p):
     """Läser Pecron lokalt över wifi. Ger mätvärden, eller None om det inte gick."""
     from constants import SENSOR_FIELDS
     from helpers import _get_kv
-    from local_transport import LocalTransport
     from monitor_data import extract_power, extract_soc, extract_voltage
-    t = LocalTransport(p["ip"], p["auth_key"], device_key=p["device_key"], controls=p.get("tsl") or None)
-    try:
-        kv = t.read_status() if t.connect() else {}
-    finally:
-        t.disconnect()
+    kv = forbindelse.las(p)
     soc = extract_soc(kv)
     if soc is None or not 0 <= soc <= 100:
         return None
@@ -44,6 +76,8 @@ class Vakt:
     larma(typ, text) anropas för varje larm, stang_av(nu) när NAS:en ska stängas av.
     """
     BLIND = 900       # sekunder utan avläsning innan vi larmar om det
+    LAGT = 120        # sekunder på avstängningsnivån innan NAS:en stängs av
+    GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
     MINNE = ("avbrott", "halvsagt", "stangsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
@@ -53,7 +87,7 @@ class Vakt:
         self.avbrott = self.halvsagt = self.stangsagt = self.blind = False
         for k in self.MINNE:
             setattr(self, k, bool((minne or {}).get(k)))
-        self.laga = 0
+        self.lagt_sedan = None            # när nivån nådde avstängningsnivån
         self.laddar = self.sjunker = False
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
@@ -62,7 +96,8 @@ class Vakt:
 
     def steg(self, nu, m, nivaer, skarp):
         if m is None:
-            self.laga = 0
+            if nu - self.sista_avlasning > self.GLAPP:
+                self.lagt_sedan = None
             if not self.blind and nu - self.sista_avlasning >= self.BLIND:
                 self.blind = True
                 self.larma("kontakt", "Får ingen kontakt med Pecron. Batteriet övervakas inte just nu.")
@@ -92,8 +127,11 @@ class Vakt:
             self.halvsagt = True
             self.larma("lag", f"Batteriet är nere på {pct} %.{tid} Stäng av det som inte behövs.")
 
-        self.laga = self.laga + 1 if pct <= nivaer["stang"] and sjunker else 0
-        if self.laga >= 3:
+        if not (pct <= nivaer["stang"] and sjunker):
+            self.lagt_sedan = None
+        elif self.lagt_sedan is None:
+            self.lagt_sedan = nu
+        if self.lagt_sedan is not None and nu - self.lagt_sedan >= self.LAGT:
             if skarp:
                 self.stang_av(nu)
             if not self.stangsagt:

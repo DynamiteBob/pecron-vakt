@@ -141,7 +141,7 @@ $('#alla').addEventListener('toggle', async () => { if ($('#alla').open) $('#all
 $('#period').addEventListener('click', (h) => { const b = h.target.closest('button'); if (!b) return; dagar = +b.dataset.d;
   $$('#period button').forEach((x) => x.setAttribute('aria-pressed', x === b)); visaGrafer(); });
 let varv = 0;
-setInterval(() => { if ($('#inne').hidden || $('#oversikt').hidden || document.hidden) return; visaNu(); if (++varv % 4 === 0) visaGrafer(); }, 30000);
+setInterval(() => { if ($('#inne').hidden || $('#oversikt').hidden || document.hidden) return; visaNu(); if (++varv % 12 === 0) visaGrafer(); }, 10000);
 
 /* ---------- händelser ---------- */
 const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };

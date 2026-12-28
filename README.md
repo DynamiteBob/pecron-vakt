@@ -1,6 +1,6 @@
 # Pecron-vakt
 
-Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi varje minut. Vakten larmar via Telegram, SMS och telefonsamtal vid strömavbrott och kan stänga av NAS:en ordnat innan batteriet är tomt.
+Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi var 20:e sekund. Graferna sparar ett värde i minuten. Vakten larmar via Telegram, SMS och telefonsamtal vid strömavbrott och kan stänga av NAS:en ordnat innan batteriet är tomt.
 
 Vakten kan inte styra Pecron. Den läser bara.
 
@@ -14,7 +14,7 @@ Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför rä
 |---|---|
 | Strömavbrott (95 %) | Telegram, SMS, samtal |
 | Lågt batteri (50 %) | Telegram |
-| Avstängning av NAS (20 %) | Telegram, SMS |
+| Avstängning av NAS (20 % i två minuter) | Telegram, SMS |
 | Strömmen är tillbaka | Telegram |
 | Ingen avläsning på 15 minuter, och när kontakten är tillbaka | Telegram |
 

@@ -13,7 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import larm as larmmod
 from lagring import Lager
 from larm import NUMMER, Fel, Larm
-from vakt import Vakt, las_pecron, tid_kvar
+from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
 VERSION = "1.0.0"
 DATA = os.getenv("DATA", "/data")
@@ -32,6 +32,7 @@ class Overvakning:
         self.las_pecron = las
         self.senaste = None
         self.senast_ts = None
+        self.sparad = 0                       # databasen får ett värde i minuten, inte varje avläsning
         self.fel = None
         self.nu_direkt = threading.Event()
         self.lucka = threading.Lock()
@@ -71,7 +72,9 @@ class Overvakning:
             if m:
                 fore = self.senast_ts
                 self.senaste, self.senast_ts = m, nu
-                lager.matning(nu, m)
+                if nu - self.sparad >= 55:
+                    lager.matning(nu, m)
+                    self.sparad = nu
                 if self.v.avbrott and fore:
                     lager.kor("UPDATE avbrott SET pct_min=min(pct_min,?), wh=wh+? WHERE slut IS NULL",
                               m["pct"], (m["ut"] or 0) * min(nu - fore, 300) / 3600)
@@ -82,19 +85,19 @@ class Overvakning:
 
     def kor(self):
         logg(f"Pecron-vakt {VERSION} startad")
-        varv = 0
+        stadat = 0
         while True:
             start = time.time()
             try:
                 self.ett_varv()
-                if varv % 60 == 0:
+                if start - stadat >= 3600:
+                    stadat = start
                     lager.rensa(lager.installningar())
                     s = self.senaste
                     logg(f"Batteri {s['pct']} %, in {s['inn']} W, ut {s['ut']} W" if s else self.fel or "Ingen Pecron är kopplad än")
             except Exception as e:
                 logg(f"Fel i övervakningen: {type(e).__name__}: {e}")
-            varv += 1
-            self.nu_direkt.wait(max(5, 60 - (time.time() - start)))
+            self.nu_direkt.wait(max(5, INTERVALL - (time.time() - start)))
             self.nu_direkt.clear()
 
 

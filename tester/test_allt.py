@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -15,7 +16,7 @@ import pytest
 
 import app as A
 import larm as L
-from vakt import Vakt
+from vakt import Forbindelse, Vakt
 
 N = {"avbrott": 95, "lag": 50, "stang": 20, "kapacitet": 2048}
 TOKEN = "12345678:abcdefghijklmnopqrstuvwxyz"
@@ -25,11 +26,11 @@ def m(p, inn=0, ut=356):
     return {"pct": p, "volt": 53.0, "temp": 25, "inn": inn, "ut": ut, "alla": {}}
 
 
-def kor(serie, skarp=False, minne=None):
+def kor(serie, skarp=False, minne=None, takt=60):
     ut, av = [], []
     v = Vakt(lambda t, x: ut.append(t), av.append, 0, minne)
     for i, a in enumerate(serie):
-        v.steg(i * 60, a, N, skarp)
+        v.steg(i * takt, a, N, skarp)
     return ut, av, v
 
 
@@ -52,6 +53,39 @@ def test_vakten():
     minne = kor(NORMAL + ner(100, 80))[2].minne()                   # omstart mitt i ett avbrott larmar inte igen
     assert kor(ner(80, 70), minne=minne)[0] == []
     assert kor(upp(15, 30), minne={"avbrott": True, "stangsagt": True})[0] == ["tillbaka"]
+
+
+def test_tatare_avlasning_andrar_inte_tiderna():
+    def tatt(serie): return [x for x in serie for _ in range(3)]      # samma förlopp, avläst var 20:e sekund
+    for serie in (NORMAL * 48, NORMAL + ner(100, 15) + upp(15, 60), NORMAL + [None] * 30 + NORMAL):
+        assert kor(tatt(serie), True, takt=20)[0] == kor(serie, True)[0]
+    lag = [m(22)] + [m(20)] * 20
+    assert kor(lag, True)[1][0] == 180 and kor(lag, True, takt=20)[1][0] == 140    # två minuter efter första 20 %
+    assert kor([m(22)] + [m(20)] * 6, True, takt=20)[1] == []
+    assert kor([m(22)] + [m(20)] * 3 + [None] + [m(20)] * 3, True, takt=20)[1][0] == 140      # en missad avläsning gör inget
+    assert kor([m(22)] + [m(20)] * 3 + [None] * 5 + [m(20)] * 3, True, takt=20)[1] == []      # men ett längre glapp gör det
+
+
+def test_anslutningen_ateranvands(monkeypatch):
+    logg = []
+
+    class T:
+        connected, svar = False, []
+        def __init__(self, *a, **k): logg.append("ny")
+        def connect(self): logg.append("anslut"); self.connected = True; return True
+        def disconnect(self): self.connected = False
+        def read_status(self):
+            s = T.svar.pop(0)
+            if s is None: self.connected = False
+            return s or {}
+
+    monkeypatch.setitem(sys.modules, "local_transport", types.SimpleNamespace(LocalTransport=T))
+    f, p = Forbindelse(), {"ip": "a", "auth_key": "b", "device_key": "c", "tsl": {}}
+    T.svar = [{"x": 1}, {"x": 2}, None, {"x": 3}, None, None]
+    assert [f.las(p)["x"] for _ in range(3)] == [1, 2, 3] and logg == ["ny", "anslut", "anslut"]     # tappad en gång, läst ändå
+    assert f.las(p) == {} and not f.t.connected
+    T.svar = [{"x": 4}]
+    assert f.las({**p, "ip": "ny"}) == {"x": 4} and logg.count("ny") == 2
 
 
 class Falsk(BaseHTTPRequestHandler):
@@ -189,8 +223,10 @@ def test_avbrott_och_signal(k, monkeypatch):
     fyll(k); i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.5", auth_key="x"); i["avstangning"] = True; A.lager.spara_installningar(i)
     klocka = [1_800_000_000.0]; monkeypatch.setattr(A.time, "time", lambda: klocka[0])
     serie = NORMAL + ner(100, 15) + upp(15, 40); o = A.Overvakning(lambda p: serie.pop(0))
-    while serie: o.ett_varv(); klocka[0] += 60
+    serie = [x for x in serie for _ in range(3)]
+    while serie: o.ett_varv(); klocka[0] += 20
     assert os.path.exists(os.path.join(SIG, "stang-av"))
+    sparade = A.lager.rader("SELECT ts FROM matning ORDER BY ts"); assert {b["ts"] - a["ts"] for a, b in zip(sparade, sparade[1:])} == {60}
     a = A.lager.rader("SELECT * FROM avbrott"); assert len(a) == 1 and a[0]["pct_start"] == 100 and a[0]["pct_min"] == 15 and a[0]["slut"] and a[0]["wh"] > 1000
     A.Overvakning(lambda p: None); assert not os.path.exists(os.path.join(SIG, "stang-av"))   # rensas vid start
     n = klocka[0]; h = A.lager.historik(int(n - 86400), int(n)); assert h and min(x["pct"] for x in h) < 20
