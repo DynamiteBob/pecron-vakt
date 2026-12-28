@@ -4,7 +4,7 @@
 
 Vakten kan inte styra Pecron. Den läser bara.
 
-Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med grafer från sex timmar till ett år, tidigare strömavbrott och skickade larm. Alla inställningar görs där.
+Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med grafer från tre timmar till ett år, tidigare strömavbrott och skickade larm. Alla inställningar görs där.
 
 ## Så bedöms ett strömavbrott
 
