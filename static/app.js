@@ -223,6 +223,21 @@ async function visaInstallningarTyst(d) {     // läs in det sparade utan att t�
   if (d === 'elks') { const l = falt(d, 'losenord'); l.value = ''; l.placeholder = inst.elks.losenord_finns ? 'Sparat. Fyll bara i för att byta.' : ''; falt(d, 'nummer').value = inst.elks.nummer; }
   if (d === 'mottagare') $('#mottagare').replaceChildren(...inst.mottagare.map(person));
 }
+async function prova(kanal) {                  // väntar på det riktiga resultatet i stället för att bara säga att provet är på väg
+  const prov = async () => (await api('handelser')).utskick.filter((x) => x.typ === 'prov' && x.kanal === kanal);
+  const nyckel = (x) => `${x.ts} ${x.mottagare} ${x.forsok}`, gamla = new Set((await prov()).map(nyckel));
+  const antal = kanal === 'telegram' ? 1 : kanal === 'sms' ? inst.mottagare.filter((m) => m.sms).length : 1;
+  await api('testa/' + kanal, 'POST');
+  for (let i = 0; i < (kanal === 'samtal' ? 60 : 10); i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const klara = (await prov()).filter((x) => x.status !== 'kö' && !gamla.has(nyckel(x)));
+    if (klara.length < antal) continue;
+    const text = klara.map((x) => (kanal === 'telegram' ? '' : x.mottagare + ': ') + x.status + (x.detalj ? `, ${x.detalj}` : '')).join('. ');
+    if (klara.some((x) => !['skickat', 'svarade'].includes(x.status))) throw new Error(text);
+    return text;
+  }
+  return 'Inget resultat än. Titta under Händelser om en stund.';
+}
 let konto = null;
 const GOR = {
   'pecron-testa': async () => (await api('pecron/testa', 'POST')).ok,
@@ -242,9 +257,9 @@ const GOR = {
       b.onclick = () => { falt('telegram', 'chatt').value = c.id; $('#chattar').replaceChildren(); svara(form('telegram'), 'Tryck på Spara.'); }; return b; })));
     return 'Välj chatt.';
   },
-  'testa-telegram': async () => (await api('testa/telegram', 'POST')).ok,
-  'testa-sms': async () => (await api('testa/sms', 'POST')).ok,
-  'testa-samtal': async () => (await api('testa/samtal', 'POST')).ok,
+  'testa-telegram': () => prova('telegram'),
+  'testa-sms': () => prova('sms'),
+  'testa-samtal': () => prova('samtal'),
   'testa-avstangning': async () => {
     const fore = (await api('nu')).provsvar || 0; await api('testa-avstangning', 'POST');
     for (let i = 0; i < 26; i++) { await new Promise((r) => setTimeout(r, 5000)); const n = await skriptstatus(); if (n.provsvar > fore) return 'Skriptet tog emot signalen. Avstängningen fungerar så långt det går att prova.'; }
