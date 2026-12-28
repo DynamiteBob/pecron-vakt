@@ -1,0 +1,7 @@
+.env
+data/*
+signal/*
+!data/.gitkeep
+!signal/.gitkeep
+__pycache__/
+*.zip

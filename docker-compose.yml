@@ -1,0 +1,11 @@
+services:
+  pecron-vakt:
+    build: .
+    image: pecron-vakt:local
+    container_name: pecron-vakt
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./signal:/signal
