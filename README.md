@@ -86,4 +86,4 @@ pip install flask waitress pytest && python -m pytest tester
 
 - [pecron-monitor](https://github.com/attractify-logan/pecron-monitor) (MIT) för avläsningen, låst till version 0.8.9 i `Dockerfile`
 - [uPlot](https://github.com/leeoniya/uPlot) (MIT) för graferna
-- [Piper](https://github.com/rhasspy/piper) med rösten NST för inspelningarna
+- Azure-rösten Sofie för inspelningarna
