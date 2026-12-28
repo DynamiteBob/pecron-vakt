@@ -1,0 +1,198 @@
+"""Kör: python -m pytest tester   (kräver flask, waitress och pytest)"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+os.environ["DATA"] = tempfile.mkdtemp()
+os.environ["SIGNALMAPP"] = SIG = tempfile.mkdtemp()
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import pytest
+
+import app as A
+import larm as L
+from vakt import Vakt
+
+N = {"avbrott": 95, "lag": 50, "stang": 20, "kapacitet": 2048}
+TOKEN = "12345678:abcdefghijklmnopqrstuvwxyz"
+
+
+def m(p, inn=0, ut=356):
+    return {"pct": p, "volt": 53.0, "temp": 25, "inn": inn, "ut": ut, "alla": {}}
+
+
+def kor(serie, skarp=False, minne=None):
+    ut, av = [], []
+    v = Vakt(lambda t, x: ut.append(t), av.append, 0, minne)
+    for i, a in enumerate(serie):
+        v.steg(i * 60, a, N, skarp)
+    return ut, av, v
+
+
+NORMAL = [m(100)] * 30
+def ner(a, b): return [m(round(a - i / 3.4)) for i in range(int((a - b) * 3.4))]
+def upp(a, b, w=900): return [m(min(100, a + i // 2), w) for i in range((b - a) * 2)]
+
+
+def test_vakten():
+    assert kor(NORMAL * 48)[0] == []
+    assert kor([m(100 - i // 120) for i in range(480)] + upp(97, 100, 300))[0] == []
+    ut, av, _ = kor(NORMAL + ner(100, 15) + upp(15, 60), True)
+    assert ut == ["avbrott", "lag", "stang", "tillbaka"] and av
+    ut, av, _ = kor(NORMAL + ner(100, 15))
+    assert ut == ["avbrott", "lag", "stang"] and not av
+    ut, av, _ = kor(upp(15, 100), True)
+    assert ut == [] and not av                                     # NAS startad på nytt medan batteriet laddar
+    assert kor(NORMAL + ner(100, 40) + upp(40, 100, 0))[0][-1] == "tillbaka"   # 0 W in fast nivån stiger
+    assert kor(NORMAL + [None] * 30 + NORMAL)[0] == ["kontakt", "kontakt_ater"]
+    minne = kor(NORMAL + ner(100, 80))[2].minne()                   # omstart mitt i ett avbrott larmar inte igen
+    assert kor(ner(80, 70), minne=minne)[0] == []
+    assert kor(upp(15, 30), minne={"avbrott": True, "stangsagt": True})[0] == ["tillbaka"]
+
+
+class Falsk(BaseHTTPRequestHandler):
+    anrop, svar = [], {}
+
+    def do_POST(self):
+        d = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()))
+        self.svara(d)
+
+    def do_GET(self):
+        self.svara({})
+
+    def svara(self, d):
+        Falsk.anrop.append((self.path, d))
+        kod, kropp = next((v for k, v in Falsk.svar.items() if k in self.path), (200, {"result": [], "id": "c1", "state": "success"}))
+        if isinstance(kropp, list):
+            kropp = kropp.pop(0) if len(kropp) > 1 else kropp[0]
+        self.send_response(kod); self.end_headers(); self.wfile.write(json.dumps(kropp).encode())
+
+    def log_message(self, *a): pass
+
+
+@pytest.fixture(autouse=True)
+def falsk(monkeypatch):
+    s = HTTPServer(("127.0.0.1", 0), Falsk)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    bas = f"http://127.0.0.1:{s.server_port}"
+    monkeypatch.setattr(L, "ELKS", bas); monkeypatch.setattr(L, "TELEGRAM", bas)
+    A.larm.sov = lambda s: None
+    Falsk.anrop.clear(); Falsk.svar.clear()
+    for t in ("utskick", "handelse", "avbrott", "matning", "timme", "varde"):
+        if t != "varde": A.lager.kor(f"DELETE FROM {t}")
+    yield
+    s.shutdown()
+
+
+H = {"X-Pecron-Vakt": "1"}
+@pytest.fixture
+def k():
+    A.lager.kor("DELETE FROM varde WHERE namn!='sessionsnyckel'"); A.forsok.clear()
+    c = A.app.test_client()
+    assert c.post("/api/skapa", json={"losenord": "hemligt-ord-1"}, headers=H).status_code == 200
+    return c
+
+
+def fyll(c):
+    r = c.put("/api/installningar", headers=H, json={
+        "telegram": {"token": TOKEN, "chatt": "42"}, "elks": {"anvandare": "u1", "losenord": "hemlis", "avsandare": "Pecron", "nummer": "0766861234"},
+        "mottagare": [{"namn": "A", "nummer": "070-123 45 67", "sms": True, "samtal": True}, {"namn": "B", "nummer": "+46701112233", "sms": False, "samtal": True}]})
+    assert r.status_code == 200, r.json
+
+
+def vanta(villkor):
+    for _ in range(100):
+        if villkor(): return True
+        time.sleep(.03)
+    return False
+
+
+def test_inloggning(k):
+    c = A.app.test_client()
+    for vag in ("nu", "historik", "historik.csv", "handelser", "installningar", "alla-varden"):
+        assert c.get("/api/" + vag).status_code == 401
+    assert c.put("/api/installningar", json={"avstangning": True}, headers=H).status_code == 401
+    assert c.post("/api/skapa", json={"losenord": "ett-annat-ord"}, headers=H).status_code == 400
+    assert k.post("/api/testa/sms", json={}).status_code == 400               # saknar rubriken
+    assert k.post("/api/byt-losenord", json={"nuvarande": "hemligt-ord-1", "nytt": "hemligt-ord-2"}, headers=H).status_code == 200
+    assert k.get("/api/nu").status_code == 200
+    for _ in range(8): assert c.post("/api/login", json={"losenord": "fel"}, headers=H).status_code == 400
+    assert c.post("/api/login", json={"losenord": "hemligt-ord-2"}, headers=H).status_code == 429
+    for vag in ("/../app.py", "/%2e%2e/app.py", "/..%2fdata/vakt.db"): assert c.get(vag).status_code == 404
+
+
+def test_hemligheter_syns_aldrig(k):
+    fyll(k)
+    t = k.get("/api/installningar").text + k.get("/api/nu").text + k.get("/api/handelser").text
+    assert TOKEN not in t and "hemlis" not in t
+    k.put("/api/installningar", headers=H, json={"telegram": {"token": "", "chatt": "43"}})
+    assert A.lager.installningar()["telegram"] == {"token": TOKEN, "chatt": "43"}
+
+
+@pytest.mark.parametrize("j", [
+    {"nivaer": {"avbrott": 40, "lag": 50, "stang": 20, "kapacitet": 2048}}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"}, {"ip": "nas"},
+    {"mottagare": [{"namn": "A", "nummer": "abc", "sms": True, "samtal": True}]}, {"mottagare": [{}]}, {"elks": {"avsandare": "Åäö"}},
+    {"samtal": {"forsok": 99, "vantan": 2}}, {"sparas": {"minuter_dagar": 1, "timmar_ar": 5}}, {"telegram": {"token": "x/../y"}}, {"nivaer": 5}])
+def test_ogiltiga_installningar(k, j):
+    fore = A.lager.installningar()
+    r = k.put("/api/installningar", json=j, headers=H)
+    assert r.status_code == 400 and r.json["fel"] and A.lager.installningar() == fore
+
+
+def test_larm_ut(k):
+    fyll(k)
+    A.larm.larma("avbrott", "Pecron går på batteri.")
+    A.larm.tom_ko()
+    assert vanta(lambda: any("/a1/calls/" in p for p, _ in Falsk.anrop))
+    assert vanta(lambda: A.lager.rader("SELECT * FROM utskick WHERE kanal='samtal'"))
+    tg = [d for p, d in Falsk.anrop if "sendMessage" in p]; sms = [d for p, d in Falsk.anrop if p == "/a1/sms"]; ring = [d for p, d in Falsk.anrop if p == "/a1/calls"]
+    assert len(tg) == 1 and tg[0]["chat_id"] == "42"
+    assert len(sms) == 1 and sms[0]["to"] == "+46701234567" and sms[0]["from"] == "Pecron"
+    assert len(ring) == 1 and ring[0]["from"] == "+46766861234" and json.loads(ring[0]["voice_start"])["play"].endswith("/ljud/avbrott.mp3")
+
+
+def test_larm_per_handelse_kan_andras(k):
+    fyll(k)
+    larm = k.get("/api/installningar").json["larm"]
+    larm["avbrott"] = {"telegram": False, "sms": True, "samtal": False}
+    k.put("/api/installningar", json={"larm": larm}, headers=H)
+    A.larm.larma("avbrott", "x"); A.larm.tom_ko(); time.sleep(.1)
+    assert [p for p, _ in Falsk.anrop] == ["/a1/sms"]
+
+
+def test_ringer_tills_nagon_svarar(k):
+    fyll(k)
+    Falsk.svar["/a1/calls/"] = (200, [{"state": "failed"}] * 5 + [{"state": "success"}])
+    A.larm.ring("avbrott", A.lager.installningar()["mottagare"], A.larm.omgang)
+    assert [u["status"] for u in A.lager.rader("SELECT status FROM utskick ORDER BY id")] == ["inget svar"] * 5 + ["svarade"]
+    A.lager.kor("DELETE FROM utskick"); Falsk.svar["/a1/calls/"] = (200, {"state": "busy"})
+    omgang = A.larm.omgang; A.larm.larma("tillbaka", "x")                          # strömmen kom tillbaka: sluta ringa
+    A.larm.ring("avbrott", A.lager.installningar()["mottagare"], omgang)
+    assert not A.lager.rader("SELECT * FROM utskick WHERE kanal='samtal'")
+
+
+def test_provar_igen_vid_natfel_men_inte_vid_fel_nyckel(k):
+    fyll(k)
+    Falsk.svar["sendMessage"] = (502, {}); A.larm.larma("lag", "x"); A.larm.tom_ko()
+    u = A.lager.rader("SELECT * FROM utskick")[0]; assert u["status"] == "kö" and u["nasta"] > time.time()
+    Falsk.svar.clear(); A.lager.kor("UPDATE utskick SET nasta=0"); A.larm.tom_ko()
+    assert A.lager.rader("SELECT status FROM utskick")[0]["status"] == "skickat"
+    Falsk.svar["sendMessage"] = (401, {}); A.larm.larma("lag", "x"); A.larm.tom_ko()
+    u = A.lager.rader("SELECT * FROM utskick ORDER BY id DESC")[0]; assert u["status"] == "misslyckades" and TOKEN not in u["detalj"]
+
+
+def test_avbrott_och_signal(k, monkeypatch):
+    fyll(k); i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.5", auth_key="x"); i["avstangning"] = True; A.lager.spara_installningar(i)
+    klocka = [1_800_000_000.0]; monkeypatch.setattr(A.time, "time", lambda: klocka[0])
+    serie = NORMAL + ner(100, 15) + upp(15, 40); o = A.Overvakning(lambda p: serie.pop(0))
+    while serie: o.ett_varv(); klocka[0] += 60
+    assert os.path.exists(os.path.join(SIG, "stang-av"))
+    a = A.lager.rader("SELECT * FROM avbrott"); assert len(a) == 1 and a[0]["pct_start"] == 100 and a[0]["pct_min"] == 15 and a[0]["slut"] and a[0]["wh"] > 1000
+    A.Overvakning(lambda p: None); assert not os.path.exists(os.path.join(SIG, "stang-av"))   # rensas vid start
+    n = klocka[0]; h = A.lager.historik(int(n - 86400), int(n)); assert h and min(x["pct"] for x in h) < 20
+    A.lager.rensa(A.lager.installningar(), n + 91 * 86400)
+    assert not A.lager.rader("SELECT * FROM matning") and A.lager.historik(int(n - 86400 * 30), int(n + 91 * 86400))   # timvärden kvar

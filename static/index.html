@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Pecron-vakt</title>
+<link rel="icon" href="ikon.svg">
+<link rel="stylesheet" href="uplot.css">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main id="dorr" hidden>
+  <form id="dorrform" class="kort dorr">
+    <h1>Pecron-vakt</h1>
+    <p id="dorrtext"></p>
+    <label>Lösenord <input type="password" id="dorrlosen" required maxlength="200"></label>
+    <label id="dorrigen" hidden>Samma lösenord igen <input type="password" id="dorrlosen2" maxlength="200" autocomplete="new-password"></label>
+    <p class="fel" role="alert" id="dorrfel"></p>
+    <button class="stor" id="dorrknapp"></button>
+  </form>
+</main>
+
+<div id="inne" hidden>
+<header>
+  <strong>Pecron-vakt</strong>
+  <nav aria-label="Sidor">
+    <a href="#oversikt">Översikt</a><a href="#handelser">Händelser</a><a href="#installningar">Inställningar</a>
+  </nav>
+</header>
+
+<main>
+<section id="oversikt">
+  <div id="uppstart" class="kort" hidden></div>
+  <div class="lage">
+    <div class="niva">
+      <p class="status"><span id="statusikon" aria-hidden="true"></span> <span id="status"></span></p>
+      <p class="tal"><span id="pct">–</span><small>%</small></p>
+      <div class="stapel" id="stapel"><i id="fyllning"></i><b id="gransstang"></b><b id="granslag"></b></div>
+      <p class="under" id="under"></p>
+    </div>
+    <dl class="varden">
+      <div><dt>Spänning</dt><dd id="volt">–</dd></div>
+      <div><dt>Temperatur</dt><dd id="temp">–</dd></div>
+      <div><dt>Effekt in</dt><dd id="inn">–</dd></div>
+      <div><dt>Effekt ut</dt><dd id="ut">–</dd></div>
+      <div><dt>Tid till avstängning vid strömavbrott</dt><dd id="kvar">–</dd></div>
+      <div><dt>Avstängning av NAS</dt><dd id="avst">–</dd></div>
+    </dl>
+  </div>
+
+  <div class="rubrikrad">
+    <h2>Över tid</h2>
+    <div class="val" id="period" role="group" aria-label="Period">
+      <button data-d="0.25">6 h</button><button data-d="1" aria-pressed="true">Dygn</button><button data-d="7">Vecka</button><button data-d="30">Månad</button><button data-d="365">År</button>
+    </div>
+  </div>
+  <p id="tomt" class="dampad" hidden>Inga mätvärden för perioden än. Graferna fylls på varje minut.</p>
+  <div id="grafer"></div>
+  <details id="tabell"><summary>Visa som tabell</summary><div class="rulla"><table><thead></thead><tbody></tbody></table></div></details>
+  <p><a id="csv" href="#" download>Hämta perioden som CSV</a></p>
+  <details id="alla"><summary>Alla värden från Pecron</summary><pre></pre></details>
+</section>
+
+<section id="handelser" hidden>
+  <h2>Strömavbrott</h2>
+  <div class="rulla"><table id="tavbrott"></table></div>
+  <h2>Händelser</h2>
+  <div class="rulla"><table id="thandelser"></table></div>
+  <h2>Skickade larm</h2>
+  <div class="rulla"><table id="tutskick"></table></div>
+</section>
+
+<section id="installningar" hidden>
+  <form class="kort" data-del="pecron">
+    <h2>Pecron</h2>
+    <p id="pstatus" class="dampad"></p>
+    <label>IP-adress <input name="ip" inputmode="decimal" placeholder="192.168.1.50" required></label>
+    <div class="knappar"><button>Spara adressen</button><button type="button" data-gor="pecron-testa">Testa kontakten</button></div>
+    <details id="pkoppla"><summary>Koppla mot ditt Pecron-konto</summary>
+      <p class="dampad">Behövs en gång, för att hämta nyckeln till din Pecron. Lösenordet sparas inte.</p>
+      <label>E-post <input id="pepost" type="email" autocomplete="off"></label>
+      <label>Lösenord <input id="plosen" type="password" autocomplete="off"></label>
+      <label>Region <select id="pregion"><option value="eu">Europa</option><option value="na">Nordamerika</option></select></label>
+      <div class="knappar"><button type="button" data-gor="pecron-login">Logga in hos Pecron</button></div>
+      <div id="penheter"></div>
+    </details>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="telegram">
+    <h2>Telegram</h2>
+    <label>Botens nyckel <input name="token" type="password" autocomplete="off" placeholder="från @BotFather"></label>
+    <label>Chattens nummer <input name="chatt" inputmode="numeric"></label>
+    <div id="chattar"></div>
+    <div class="knappar"><button>Spara</button><button type="button" data-gor="telegram-hitta">Hitta chatten</button><button type="button" data-gor="testa-telegram">Skicka prov</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="elks">
+    <h2>46elks</h2>
+    <p class="dampad">SMS och samtal kostar enligt ditt avtal med 46elks, även prov.</p>
+    <label>API-användarnamn <input name="anvandare" autocomplete="off"></label>
+    <label>API-lösenord <input name="losenord" type="password" autocomplete="off"></label>
+    <label>Avsändare i SMS <input name="avsandare" maxlength="20"></label>
+    <label>Nummer att ringa från <input name="nummer" type="tel" placeholder="ditt nummer hos 46elks"></label>
+    <details><summary>Ljudfiler till samtalen</summary><label>Adress <input name="ljudbas" type="url"></label>
+      <p class="dampad">46elks hämtar inspelningarna härifrån. Adressen måste gå att nå från internet.</p></details>
+    <div class="knappar"><button>Spara</button><button type="button" data-gor="testa-sms">Skicka prov-SMS</button><button type="button" data-gor="testa-samtal">Ring prov</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="mottagare">
+    <h2>Mottagare av SMS och samtal</h2>
+    <div id="mottagare"></div>
+    <div class="knappar"><button type="button" data-gor="ny-mottagare">Lägg till mottagare</button></div>
+    <div class="rad"><label>Uppringningsförsök <input name="forsok" type="number" min="1" max="10"></label>
+    <label>Minuter mellan försöken <input name="vantan" type="number" min="1" max="30"></label></div>
+    <p class="dampad">Vakten ringer mottagarna i ordning och slutar när någon svarar. En röstbrevlåda räknas som svar.</p>
+    <div class="knappar"><button>Spara</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort bred" data-del="larm">
+    <h2>Vad ska larma hur</h2>
+    <div class="rulla"><table class="matris"><thead><tr><th>Händelse</th><th>Telegram</th><th>SMS</th><th>Samtal</th></tr></thead><tbody></tbody></table></div>
+    <div class="knappar"><button>Spara</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="nivaer">
+    <h2>Nivåer</h2>
+    <label>Strömavbrott, procent <input name="avbrott" type="number" min="10" max="99"></label>
+    <p class="dampad">Larmar när batteriet är här, sjunker och inte laddas. Ska ligga under den nivå där Pecron normalt börjar ladda igen.</p>
+    <label>Lågt batteri, procent <input name="lag" type="number" min="5" max="95"></label>
+    <label>Avstängning av NAS, procent <input name="stang" type="number" min="5" max="90"></label>
+    <label>Batteriets kapacitet, Wh <input name="kapacitet" type="number" min="100" max="50000"></label>
+    <div class="knappar"><button>Spara</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="avstangning">
+    <h2>Avstängning av NAS</h2>
+    <p id="skript"></p>
+    <label class="kryss"><input type="checkbox" name="avstangning"> Stäng av NAS:en vid avstängningsnivån</label>
+    <p class="dampad">Allt som körs på NAS:en slutar svara. Du startar den själv när strömmen är tillbaka.</p>
+    <div class="knappar"><button>Spara</button><button type="button" data-gor="testa-avstangning">Prova utan att stänga av</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="sparas">
+    <h2>Statistik</h2>
+    <label>Spara minutvärden, dagar <input name="minuter_dagar" type="number" min="7" max="1095"></label>
+    <label>Spara timvärden och händelser, år <input name="timmar_ar" type="number" min="1" max="20"></label>
+    <p class="dampad">Kortar du tiden raderas äldre värden inom en timme.</p>
+    <div class="knappar"><button>Spara</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="losenord">
+    <h2>Inloggning</h2>
+    <label>Nuvarande lösenord <input name="nuvarande" type="password" autocomplete="current-password" required></label>
+    <label>Nytt lösenord <input name="nytt" type="password" autocomplete="new-password" minlength="10" required></label>
+    <div class="knappar"><button>Byt lösenord</button><button type="button" data-gor="logga-ut">Logga ut</button></div>
+    <p class="svar" role="status"></p>
+    <p class="dampad" id="version"></p>
+  </form>
+</section>
+</main>
+</div>
+<script src="uplot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

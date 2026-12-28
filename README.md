@@ -1,61 +1,54 @@
 # Pecron-vakt
 
-Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi varje minut. Vakten larmar i Telegram vid strömavbrott och kan stänga av NAS:en ordnat innan batteriet är tomt.
+Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi varje minut. Vakten larmar via Telegram, SMS och telefonsamtal vid strömavbrott och kan stänga av NAS:en ordnat innan batteriet är tomt.
 
 Vakten kan inte styra Pecron. Den läser bara.
 
-| Händelse | Vad som händer |
+Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med grafer från sex timmar till ett år, tidigare strömavbrott och skickade larm. Alla inställningar görs där.
+
+## Så bedöms ett strömavbrott
+
+Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför räknas det som strömavbrott först när nivån är 95 % eller lägre, sjunker och inte laddas. Med 350 W last tar det ungefär en kvart. Kortare avbrott än så märks inte.
+
+| Händelse | Larmar från början via |
 |---|---|
-| 95 %, sjunker och laddar inte | Larm om strömavbrott med beräknad tid kvar |
-| 50 % | Larm om att spara ström |
-| 20 % | NAS:en stängs av, om det är påslaget |
-| Laddar igen | Besked om att strömmen är tillbaka |
-| Ingen avläsning på 15 minuter | Larm om att övervakningen inte fungerar |
+| Strömavbrott (95 %) | Telegram, SMS, samtal |
+| Lågt batteri (50 %) | Telegram |
+| Avstängning av NAS (20 %) | Telegram, SMS |
+| Strömmen är tillbaka | Telegram |
+| Ingen avläsning på 15 minuter, och när kontakten är tillbaka | Telegram |
 
-Nivåerna ändras i `.env`. Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför räknas det som strömavbrott först när nivån sjunker utan att den laddar.
-
-Tidsberäkningen utgår från E2400LFP (2 048 Wh). Upplägget är inte provat med andra modeller.
+Nivåer och larmvägar ändras i gränssnittet.
 
 ## Installation
 
-1. Skapa en bot i Telegram: skriv `/newbot` till @BotFather. Öppna sedan boten och tryck på Starta.
-2. Ge Pecron en fast adress i routern.
-3. Klona på NAS:en via SSH:
-   ```
-   cd /volume1/docker && git clone https://github.com/DynamiteBob/pecron-vakt.git
-   cd pecron-vakt && cp .env.example .env && chmod 600 .env && vi .env
-   ```
-   Fyll i `TELEGRAM_TOKEN` och `PECRON_IP`.
-4. Bygg:
-   ```
-   sudo docker compose build
-   ```
-5. Hämta Pecrons lokala nyckel. Du loggar in med kontot från Pecron-appen. Lösenordet sparas inte.
-   ```
-   sudo docker compose run --rm pecron-vakt python hamta_nyckel.py
-   ```
-   Hittas ingen enhet provar du regionen `na`.
-6. Hämta chattens nummer och skriv in det som `TELEGRAM_CHAT` i `.env`:
-   ```
-   sudo docker compose run --rm pecron-vakt python vakt.py --hitta-chatt
-   ```
-7. Kontrollera och starta:
-   ```
-   sudo docker compose run --rm pecron-vakt python vakt.py --visa
-   sudo docker compose run --rm pecron-vakt python vakt.py --testlarm
-   sudo docker compose up -d
-   ```
+Ge Pecron en fast adress i routern. Kör sedan via SSH på NAS:en:
+
+```
+cd /volume1/docker && git clone https://github.com/DynamiteBob/pecron-vakt.git
+cd pecron-vakt && sudo docker compose up -d --build
+```
+
+Öppna `http://<NAS:ens adress>:8095` och välj ett lösenord direkt. Tills det är gjort kan vem som helst på nätverket välja det. Gå sedan till Inställningar:
+
+1. Pecron: fyll i adressen och logga in med kontot från Pecron-appen. Det behövs en gång, för att hämta den lokala nyckeln. Lösenordet sparas inte.
+2. Telegram: skapa en bot hos @BotFather, öppna den och tryck på Starta. Klistra in nyckeln, spara och tryck på Hitta chatten.
+3. 46elks: API-uppgifterna och ett nummer som får ringa ut.
+4. Mottagare: vilka som ska få SMS och samtal.
+5. Prova varje larmväg med knapparna. SMS och samtal kostar även vid prov.
+
+Öppna inte port 8095 mot internet. Trafiken är okrypterad, så använd hemnätet eller VPN.
 
 ## Slå på avstängningen
 
-Vakten startar i provläge och säger då bara till när den skulle ha stängt av. Låt den gå några dagar och titta i loggen hur lågt batteriet sjunker innan Pecron laddar igen. `AVBROTT_PROCENT` ska ligga under den nivån, annars blir det falska larm.
+Låt vakten gå några dagar och titta på hur lågt batteriet sjunker innan Pecron laddar igen. Nivån för strömavbrott ska ligga under det, annars blir det falska larm.
 
 Containern stänger inte av något själv. Den skriver en signalfil som DSM läser:
 
 1. Kontrollpanelen → Schemaläggaren → Skapa → Schemalagd uppgift → Användardefinierat skript.
-2. Användare `root`, dagligen, upprepa så ofta som går (högst var femte minut).
+2. Användare `root`, dagligen, upprepa varje minut.
 3. Skript: `sh /volume1/docker/pecron-vakt/stang-av-vid-signal.sh`
-4. Sätt `AVSTANGNING=ja` i `.env` och kör `sudo docker compose up -d`.
+4. Inställningar → Avstängning av NAS: tryck på Prova utan att stänga av. Fungerar det kan du slå på avstängningen.
 
 NAS:en startas för hand när strömmen är tillbaka.
 
@@ -65,14 +58,32 @@ NAS:en startas för hand när strömmen är tillbaka.
 cd /volume1/docker/pecron-vakt && git pull && sudo docker compose up -d --build
 ```
 
-`.env` och `data/` ligger utanför git och påverkas inte.
+Mappen `data/` ligger utanför git och påverkas inte.
 
-## Loggar
+## Glömt lösenord
 
 ```
-sudo docker logs --tail 50 pecron-vakt
+sudo docker exec pecron-vakt python -c "from lagring import Lager; Lager('/data/vakt.db').kor(\"DELETE FROM varde WHERE namn='losenord'\")"
+```
+
+Öppna sidan och välj ett nytt direkt. Inställningar och statistik är kvar.
+
+## Bra att veta
+
+- Nycklarna till Telegram, 46elks och Pecron ligger i klartext i `data/vakt.db`, som bara root kan läsa. De visas aldrig i gränssnittet efter att de har sparats.
+- Larm vid strömavbrott kräver att router och internet också har reservström.
+- Vid samtal hämtar 46elks inspelningarna i `ljud/` via jsDelivr. Ingenting på NAS:en behöver nås från internet.
+- En röstbrevlåda räknas som att någon svarat. Använd därför SMS tillsammans med samtal.
+- Tidsberäkningen räknar med 15 % förlust. Kapaciteten är förvald för E2400LFP (2 048 Wh). Andra modeller är inte provade.
+
+## Utveckling
+
+```
+pip install flask waitress pytest && python -m pytest tester
 ```
 
 ## Tack till
 
-Avläsningen använder [pecron-monitor](https://github.com/attractify-logan/pecron-monitor) (MIT), låst till version 0.8.9 i `Dockerfile`.
+- [pecron-monitor](https://github.com/attractify-logan/pecron-monitor) (MIT) för avläsningen, låst till version 0.8.9 i `Dockerfile`
+- [uPlot](https://github.com/leeoniya/uPlot) (MIT) för graferna
+- [Piper](https://github.com/rhasspy/piper) med rösten NST för inspelningarna

@@ -4,8 +4,15 @@ services:
     image: pecron-vakt:local
     container_name: pecron-vakt
     restart: unless-stopped
-    security_opt: ["no-new-privileges:true"]
-    env_file: .env
+    ports:
+      # Webbgränssnittet: http://<NAS:ens adress>:8095. Öppna inte porten mot internet.
+      - "8095:8080"
     volumes:
       - ./data:/data
       - ./signal:/signal
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]      # för att kunna skriva i mapparna ovan
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
