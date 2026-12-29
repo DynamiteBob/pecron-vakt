@@ -15,7 +15,8 @@ FORVALT = {
              "ljudbas": "https://cdn.jsdelivr.net/gh/DynamiteBob/pecron-vakt@main/ljud/"},
     "mottagare": [],                       # {namn, nummer, sms, samtal}
     "samtal": {"forsok": 3, "vantan": 2},  # minuter mellan försöken
-    "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048},
+    "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048,
+               "volttid": 60},
     "avstangning": False,
     "datoravstangning": False,
     "steg": {str(n): {"telegram": True, "sms": False} for n in range(90, 0, -10)},     # avisering var tionde procent

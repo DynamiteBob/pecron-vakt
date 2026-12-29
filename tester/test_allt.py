@@ -19,7 +19,7 @@ import app as A
 import larm as L
 from vakt import Forbindelse, Vakt
 
-N = {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048}
+N = {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048, "volttid": 60}
 TOKEN = "12345678:abcdefghijklmnopqrstuvwxyz"
 
 
@@ -283,7 +283,7 @@ def test_nyinstallation_andrar_inte_forvalen(k):
 
 @pytest.mark.parametrize("a,l,d,s", list(itertools.permutations((80, 60, 40, 20))) + [(95, 50, 70, 60)])
 def test_nivaerna_ar_oberoende(k, a, l, d, s):
-    n = {"avbrott": a, "lag": l, "dator": d, "stang": s, "kapacitet": 2048}
+    n = {"avbrott": a, "lag": l, "dator": d, "stang": s, "kapacitet": 2048, "volttid": 60}
     assert k.put("/api/installningar", json={"nivaer": n}, headers=H).status_code == 200 and A.lager.installningar()["nivaer"] == n
     larm, omg = [], set()
     v = Vakt(lambda t, x: larm.append((t, p["pct"])), lambda nu: None, 0)
@@ -393,3 +393,42 @@ def test_avisering_skickas_pa_valda_vagar(k, monkeypatch):
     # Vid 50 % går lågt batteri redan ut i Telegram, så där blir det bara SMS.
     skickat = [(u["typ"], u["kanal"]) for u in A.lager.rader("SELECT typ,kanal FROM utskick WHERE typ IN ('steg','lag') ORDER BY id")]
     assert skickat == [("steg", "telegram")] * 2 + [("steg", "sms"), ("steg", "telegram"), ("lag", "telegram"), ("steg", "sms")]
+
+
+def v(volt, pct=100, inn=0): return {**m(pct, inn), "volt": volt}
+
+
+@pytest.mark.parametrize("volttid,larmtid", [(60, 80), (0, None), (20, 40)])
+def test_larm_pa_spanning(volttid, larmtid):
+    larmat, nu, n = [], [0], {**N, "volttid": volttid}
+    o = Vakt(lambda t, x: larmat.append((t, nu[0])), lambda t: larmat.append(("av", t)), 0)
+    def kor10(*serie):
+        larmat.clear(); nu[0] = 0
+        for a in serie:
+            nu[0] += 10; bas[0] += 10; o.steg(bas[0], a, n, True, True)
+        return list(larmat)
+    bas = [0]
+    assert kor10(*[v(53)] * 30) == []                                  # aldrig sett nätspänning: bara nivån gäller
+    ut = kor10(v(55.9), v(54.4), *[v(52.8)] * 60)
+    assert ut == ([("avbrott", larmtid)] if larmtid else [])
+    ut = kor10(v(53.3, 100, 520), v(55.9))
+    assert [t for t, _ in ut] == (["tillbaka"] if larmtid else [])
+
+
+def test_spanning_ger_inte_falsklarm():
+    assert kor([v(55.9)] * 9 + [v(0)] * 30 + [v(55.9)] * 9, takt=10)[0] == []             # nollvärden
+    assert kor(([v(55.8)] + [v(53)] * 5) * 20, takt=10)[0] == []                          # korta fall
+    assert kor([v(55.9)] + [v(53.8, 90, 1000)] * 60 + [v(56)] * 9, takt=10)[0] == []      # laddning
+    ut, _, o = kor([v(55.9)] + [v(53)] * 9, takt=10)
+    assert ut == ["avbrott"] and o.sjunkit_sedan == (10, 100)
+    assert kor([v(53)] * 9 + [v(55.9)], takt=10, minne=o.minne())[0] == ["tillbaka"]      # omstart under avbrottet, åter utan laddning
+    assert kor(ner(94, 80) + [v(56, 80)] * 3, minne={"avbrott": True})[0] == []           # nivålarm hävs inte av spänningen
+    assert kor([v(55.9)] + [v(53)] * 4 + [None] * 10 + [v(53)] * 4, takt=10)[0] == []     # glapp räknas om
+
+
+def test_volttid_sparas_och_gamla_sidor_fungerar(k):
+    gammal = {x: y for x, y in N.items() if x != "volttid"}
+    for j, vantat in (({**N, "volttid": 90}, 90), (gammal, 90), ({**N, "volttid": 0}, 0)):
+        assert k.put("/api/installningar", json={"nivaer": j}, headers=H).status_code == 200
+        assert A.lager.installningar()["nivaer"]["volttid"] == vantat
+    assert k.put("/api/installningar", json={"nivaer": {**N, "volttid": 901}}, headers=H).status_code == 400

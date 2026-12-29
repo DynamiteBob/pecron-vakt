@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -422,7 +422,8 @@ def spara():
                       "lag": heltal(n["lag"], 5, 99, "Nivån för lågt batteri"),
                       "dator": heltal(n["dator"], 5, 99, "Nivån för datorn"),
                       "stang": heltal(n["stang"], 5, 99, "Nivån för avstängning av NAS"),
-                      "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten")}
+                      "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten"),
+                      "volttid": heltal(n.get("volttid", i["nivaer"]["volttid"]), 0, 900, "Tiden för larm på spänning")}
                 i["nivaer"] = ny
             if "avstangning" in j:
                 i["avstangning"] = j["avstangning"] is True

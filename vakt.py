@@ -89,7 +89,7 @@ def tiotal(pct):
 
 
 class Vakt:
-    """På batteri = nivån sjunker och Pecron laddar inte.
+    """På batteri = nivån sjunker och Pecron laddar inte. Strömavbrott märks tidigare på att spänningen faller.
 
     På nätström visar Pecron 0 W in när batteriet är fullt, så 0 W räcker inte som tecken.
     larma(typ, text) anropas för varje larm, för typen steg även med vilka larmvägar som gäller.
@@ -102,13 +102,14 @@ class Vakt:
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
     HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
     HOPPTID = 60      # sekunder som ett större fall ska hålla i sig innan det godtas
-    MINNE = ("avbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
+    NATVOLT = 55      # E2400LFP ligger på minst 55,7 V fulladdad på nätström och faller under 55 V direkt vid ett avbrott
+    MINNE = ("avbrott", "voltavbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
         self.larma, self.stang_av = larma, stang_av
         self.historik = deque()
         self.sista_avlasning = nu
-        self.avbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
+        self.avbrott = self.voltavbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
         for k in self.MINNE:
             setattr(self, k, bool((minne or {}).get(k)))
         self.stegsagt = (minne or {}).get("stegsagt")      # lägsta tiotal som har passerats, None före första avläsningen
@@ -117,6 +118,8 @@ class Vakt:
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
         self.laddar = self.sjunker = False
+        self.natvolt = False              # spänningen har visat nätström sedan det senaste avbrottet
+        self.voltfall = None              # (tid, procent) när spänningen föll
         self.sista_pct = None             # senaste nivån som godtogs
         self.tvivel = None                # när ett orimligt fall först lästes av
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
@@ -138,6 +141,7 @@ class Vakt:
             if nu - self.sista_avlasning > self.GLAPP:
                 self.lagt_sedan = self.datorlagt_sedan = None
                 self.dator_lagt = False
+                self.voltfall = None
             if not self.blind and nu - self.sista_avlasning >= self.BLIND:
                 self.blind = True
                 self.larma("kontakt", "Får ingen kontakt med Pecron. Batteriet övervakas inte just nu.")
@@ -158,6 +162,18 @@ class Vakt:
         self.sjunker = sjunker
         stiger = pct > self.historik[0][1]
         tid = tidstext(m, nivaer, skarp, skarp_dator)
+
+        volt = m["volt"] or 0                    # 0 är ett mätfel och säger ingenting
+        if volt >= self.NATVOLT:
+            self.natvolt, self.voltfall = True, None
+        elif self.laddar:
+            self.voltfall = None
+        elif volt and self.natvolt and not self.voltfall:
+            self.voltfall = (nu, pct)
+        if self.voltfall and not self.avbrott and 0 < nivaer["volttid"] <= nu - self.voltfall[0]:
+            self.avbrott = self.voltavbrott = True
+            self.sjunkit_sedan = self.voltfall
+            self.larma("avbrott", f"Pecron går på batteri, troligen strömavbrott. Batteri {pct} %.{tid}")
 
         if not self.avbrott and pct <= nivaer["avbrott"] and sjunker:
             self.avbrott = True
@@ -201,9 +217,9 @@ class Vakt:
                     else "Avstängningen är inte påslagen, så Synologyn fortsätter tills batteriet är tomt."))
 
         tillbaka = self.laddar or stiger
-        if self.avbrott and tillbaka:
-            self.avbrott = False
-            self.larma("tillbaka", f"Strömmen är tillbaka, Pecron laddar. Batteri {pct} %.")
+        if self.avbrott and (tillbaka or self.voltavbrott and volt >= self.NATVOLT):
+            self.avbrott = self.voltavbrott = False
+            self.larma("tillbaka", f"Strömmen är tillbaka{', Pecron laddar' if tillbaka else ''}. Batteri {pct} %.")
         def over(niva): return tillbaka or pct >= min(100, nivaer[niva] + 5)
         if over("lag"):
             self.halvsagt = False
