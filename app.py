@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -38,6 +38,7 @@ class Overvakning:
         self.lucka = threading.Lock()
         self.datorer = {}                     # namn -> {"sag": när den senast frågade, "prov": provet den svarat på}
         self.datorprov = 0
+        self.nyss = set()                     # larmvägar som strömavbrott och lågt batteri använde vid den här avläsningen
         self.v = Vakt(self.larma, self.stang_av, time.time(), lager.las_varde("tillstand"))
         for f in ("stang-av", "prov"):        # gamla signaler får aldrig stänga av en nystartad NAS
             try:
@@ -45,7 +46,7 @@ class Overvakning:
             except FileNotFoundError:
                 pass
 
-    def larma(self, typ, text):
+    def larma(self, typ, text, val=None):
         logg(f"{typ}: {text}")
         lager.handelse(typ, text)
         if typ == "avbrott":
@@ -53,7 +54,11 @@ class Overvakning:
             lager.kor("INSERT INTO avbrott(start,pct_start,pct_min) VALUES(?,?,?)", int(t), p, self.senaste["pct"])
         if typ == "tillbaka":
             lager.kor("UPDATE avbrott SET slut=? WHERE slut IS NULL", int(time.time()))
-        larm.larma(typ, text)
+        if typ in ("avbrott", "lag"):
+            self.nyss |= {k for k, v in lager.installningar()["larm"][typ].items() if v}
+        if typ == "steg":                     # samma tider står redan i larmet som gick ut vid samma avläsning
+            val = {k: v and k not in self.nyss for k, v in val.items()}
+        larm.larma(typ, text, val)
 
     def stang_av(self, nu):
         skriv(os.path.join(SIGNAL, "stang-av"), str(int(nu)))
@@ -84,9 +89,10 @@ class Overvakning:
                 if self.v.avbrott and fore:
                     lager.kor("UPDATE avbrott SET pct_min=min(pct_min,?), wh=wh+? WHERE slut IS NULL",
                               m["pct"], (m["ut"] or 0) * min(nu - fore, 300) / 3600)
+            self.nyss = set()
             fore_minne = self.v.minne()
             self.v.steg(nu, m, i["nivaer"], i["avstangning"],
-                        i["datoravstangning"] and bool(self.aktiva_datorer(nu)))
+                        i["datoravstangning"] and bool(self.aktiva_datorer(nu)), i["steg"])
             if self.v.minne() != fore_minne:
                 lager.satt_varde("tillstand", self.v.minne())
 
@@ -430,6 +436,8 @@ def spara():
                     if typ in j["larm"]:
                         i["larm"][typ] = {k: j["larm"][typ].get(k) is True for k in ("telegram", "sms", "samtal")}
                 i["larm"]["dator"]["samtal"] = False      # det finns ingen inspelning för det larmet
+            if "steg" in j:
+                i["steg"] = {n: {k: j["steg"][n].get(k) is True for k in ("telegram", "sms")} for n in i["steg"]}
         except (KeyError, TypeError, AttributeError):
             raise Ogiltigt("Något fält saknas eller är ogiltigt.") from None
         lager.spara_installningar(i)

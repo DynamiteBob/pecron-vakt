@@ -3,6 +3,8 @@ from collections import deque
 
 INTERVALL = 10       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
 
+STEG = range(10, 100, 10)      # nivåerna för avisering var tionde procent
+
 
 class Forbindelse:
     """Håller anslutningen till Pecron öppen mellan avläsningarna.
@@ -65,15 +67,33 @@ def tid_kvar(pct, till, kapacitet, ut):
     return max(0, pct - till) / 100 * kapacitet * 0.85 / ut
 
 
-def tidstext(h):
-    return "" if not h else f" Cirka {int(h)} h {int(h % 1 * 60)} min kvar till avstängning."
+def tidstext(m, nivaer, skarp, skarp_dator):
+    """När datorn och NAS:en når sina nivåer, den som är närmast först. Ska få plats i ett SMS."""
+    ut = ""
+    for niva, namn, stangs in sorted([(nivaer["dator"], "Datorn", skarp_dator), (nivaer["stang"], "NAS:en", skarp)], reverse=True):
+        h = tid_kvar(m["pct"], niva, nivaer["kapacitet"], m["ut"])
+        if m["pct"] <= niva:
+            ut += f" {namn} har nått sin nivå ({niva} %)" + ("." if stangs else ", stängs inte av.")
+        elif h is None:
+            ut += f" {namn} stängs av vid {niva} %." if stangs else f" {namn} stängs inte av."
+        else:
+            minuter = int(h * 60)
+            om = f"om ca {minuter // 60} h {minuter % 60} min" if minuter >= 60 else f"om ca {minuter} min"
+            ut += f" {namn} stängs av {om} ({niva} %)." if stangs else f" {namn} når {niva} % {om}, stängs inte av."
+    return ut
+
+
+def tiotal(pct):
+    """Den lägsta av nivåerna 10, 20 ... 90 som batteriet är på eller under. 100 om det är över alla."""
+    return next((n for n in STEG if pct <= n), 100)
 
 
 class Vakt:
     """På batteri = nivån sjunker och Pecron laddar inte.
 
     På nätström visar Pecron 0 W in när batteriet är fullt, så 0 W räcker inte som tecken.
-    larma(typ, text) anropas för varje larm, stang_av(nu) när NAS:en ska stängas av.
+    larma(typ, text) anropas för varje larm, för typen steg även med vilka larmvägar som gäller.
+    stang_av(nu) när NAS:en ska stängas av.
     dator_lagt är sant medan datorerna ska stängas av. De frågar själva efter det.
     Nivåerna är oberoende av varandra och kan ligga i vilken ordning som helst.
     """
@@ -91,6 +111,7 @@ class Vakt:
         self.avbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
         for k in self.MINNE:
             setattr(self, k, bool((minne or {}).get(k)))
+        self.stegsagt = (minne or {}).get("stegsagt")      # lägsta tiotal som har passerats, None före första avläsningen
         self.datoromgang = int((minne or {}).get("datoromgang") or 0)     # när datorerna fick signal, 0 om de inte har fått det
         self.lagt_sedan = None            # när nivån nådde avstängningsnivån
         self.datorlagt_sedan = None       # samma för datorernas nivå
@@ -101,7 +122,7 @@ class Vakt:
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
     def minne(self):
-        return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang")}
+        return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang", "stegsagt")}
 
     def orimlig(self, nu, pct):
         """Sant för ett plötsligt fall, till exempel ett tillfälligt nollvärde. Håller det i sig godtas det."""
@@ -112,7 +133,7 @@ class Vakt:
         self.sista_pct, self.tvivel = pct, None
         return False
 
-    def steg(self, nu, m, nivaer, skarp, skarp_dator=False):
+    def steg(self, nu, m, nivaer, skarp, skarp_dator=False, steglarm=None):
         if m is None:
             if nu - self.sista_avlasning > self.GLAPP:
                 self.lagt_sedan = self.datorlagt_sedan = None
@@ -136,7 +157,7 @@ class Vakt:
             self.sjunkit_sedan = self.historik[-2]
         self.sjunker = sjunker
         stiger = pct > self.historik[0][1]
-        tid = tidstext(tid_kvar(pct, nivaer["stang"], nivaer["kapacitet"], m["ut"]))
+        tid = tidstext(m, nivaer, skarp, skarp_dator)
 
         if not self.avbrott and pct <= nivaer["avbrott"] and sjunker:
             self.avbrott = True
@@ -145,6 +166,15 @@ class Vakt:
         if not self.halvsagt and pct <= nivaer["lag"] and sjunker:
             self.halvsagt = True
             self.larma("lag", f"Batteriet är nere på {pct} %.{tid} Stäng av det som inte behövs.")
+
+        if self.stegsagt is None or self.laddar or pct >= self.stegsagt + 3:      # tre procent, så att en nivå som hoppar inte larmar igen
+            self.stegsagt = tiotal(pct)
+        elif sjunker and tiotal(pct) < self.stegsagt:
+            nya = [(steglarm or {}).get(str(n), {}) for n in STEG if tiotal(pct) <= n < self.stegsagt]
+            self.stegsagt = tiotal(pct)
+            val = {k: any(v.get(k) for v in nya) for k in ("telegram", "sms")}
+            if any(val.values()):                       # flera nivåer på en gång, till exempel efter ett glapp, ger bara ett larm
+                self.larma("steg", f"Batteri {pct} %.{tid}", val)
 
         if not (pct <= nivaer["dator"] and sjunker):
             self.datorlagt_sedan = None

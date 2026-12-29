@@ -18,6 +18,7 @@ FORVALT = {
     "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048},
     "avstangning": False,
     "datoravstangning": False,
+    "steg": {str(n): {"telegram": True, "sms": False} for n in range(90, 0, -10)},     # avisering var tionde procent
     "sparas": {"minuter_dagar": 90, "timmar_ar": 5},
     "larm": {
         "avbrott":     {"telegram": True, "sms": True, "samtal": True},

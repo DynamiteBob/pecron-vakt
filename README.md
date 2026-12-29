@@ -14,12 +14,15 @@ Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför rä
 |---|---|
 | Strömavbrott (95 %) | Telegram, SMS, samtal |
 | Lågt batteri (50 %) | Telegram |
+| Var tionde procent, 90 till 10 % | Telegram |
 | Avstängning av dator (30 % i två minuter) | Telegram |
 | Avstängning av NAS (20 % i två minuter) | Telegram, SMS |
 | Strömmen är tillbaka | Telegram |
 | Ingen avläsning på 15 minuter, och när kontakten är tillbaka | Telegram |
 
 Nivåer och larmvägar ändras i gränssnittet. Nivåerna är oberoende av varandra.
+
+Aviseringen var tionde procent har egna kryss för Telegram och SMS på varje nivå. Den skickas en gång per urladdning och anger beräknad tid tills datorn och NAS:en når sina nivåer. Den börjar om när Pecron laddar igen. Den kan också komma utan strömavbrott, om batteriet sjunker så långt till vardags.
 
 ## Installation
 
