@@ -2,6 +2,7 @@
 import csv
 import io
 import os
+import re
 import secrets
 import threading
 import time
@@ -15,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -35,6 +36,8 @@ class Overvakning:
         self.fel = None
         self.nu_direkt = threading.Event()
         self.lucka = threading.Lock()
+        self.datorer = {}                     # namn -> {"sag": när den senast frågade, "prov": provet den svarat på}
+        self.datorprov = 0
         self.v = Vakt(self.larma, self.stang_av, time.time(), lager.las_varde("tillstand"))
         for f in ("stang-av", "prov"):        # gamla signaler får aldrig stänga av en nystartad NAS
             try:
@@ -54,6 +57,9 @@ class Overvakning:
 
     def stang_av(self, nu):
         skriv(os.path.join(SIGNAL, "stang-av"), str(int(nu)))
+
+    def aktiva_datorer(self, nu):
+        return [n for n, d in list(self.datorer.items()) if nu - d["sag"] < 300]
 
     def ett_varv(self):
         with self.lucka:
@@ -76,7 +82,8 @@ class Overvakning:
                     lager.kor("UPDATE avbrott SET pct_min=min(pct_min,?), wh=wh+? WHERE slut IS NULL",
                               m["pct"], (m["ut"] or 0) * min(nu - fore, 300) / 3600)
             fore_minne = self.v.minne()
-            self.v.steg(nu, m, i["nivaer"], i["avstangning"])
+            self.v.steg(nu, m, i["nivaer"], i["avstangning"],
+                        i["datoravstangning"] and bool(self.aktiva_datorer(nu)))
             if self.v.minne() != fore_minne:
                 lager.satt_varde("tillstand", self.v.minne())
 
@@ -122,7 +129,7 @@ if not nyckel:
 app.secret_key = nyckel
 app.config.update(SESSION_COOKIE_NAME="pecronvakt", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                   PERMANENT_SESSION_LIFETIME=timedelta(days=30), MAX_CONTENT_LENGTH=64 * 1024)
-OPPNA = {"/api/lage", "/api/skapa", "/api/login"}
+OPPNA = {"/api/lage", "/api/skapa", "/api/login", "/api/dator"}
 forsok = {}          # adress -> [tider för misslyckade inloggningar]
 pecronkonton = {}    # tillfälliga inloggningar mot Pecron, bara i minnet
 
@@ -253,7 +260,9 @@ def nu():
                    matning={k: m[k] for k in ("pct", "volt", "temp", "inn", "ut")} if m else None,
                    timmar_kvar=tid_kvar(m["pct"], i["nivaer"]["stang"], i["nivaer"]["kapacitet"], m["ut"]) if m else None,
                    nivaer=i["nivaer"], dygn=dygn, avstangning=i["avstangning"], skript=las_tid("hjartslag"),
-                   provsvar=las_tid("provsvar"), larmvagar=larmvagar(i))
+                   provsvar=las_tid("provsvar"), larmvagar=larmvagar(i),
+                   datoravstangning=i["datoravstangning"], datorprov=vakten.datorprov,
+                   datorer=[{"namn": k, **d} for k, d in sorted(vakten.datorer.items())])
 
 
 def larmvagar(i):
@@ -363,7 +372,6 @@ def spara():
                 t = j["telegram"]
                 if t.get("token"):
                     tok = text(t["token"], "Botens nyckel")
-                    import re
                     if not re.fullmatch(r"\d{5,20}:[A-Za-z0-9_-]{20,80}", tok):
                         raise Ogiltigt("Botens nyckel ser inte rätt ut. Den består av siffror, kolon och bokstäver.")
                     i["telegram"]["token"] = tok
@@ -402,13 +410,18 @@ def spara():
                 n = j["nivaer"]
                 ny = {"avbrott": heltal(n["avbrott"], 10, 99, "Nivån för strömavbrott"),
                       "lag": heltal(n["lag"], 5, 95, "Nivån för lågt batteri"),
-                      "stang": heltal(n["stang"], 5, 90, "Nivån för avstängning"),
+                      "dator": heltal(n["dator"], 6, 95, "Nivån för datorn"),
+                      "stang": heltal(n["stang"], 5, 90, "Nivån för avstängning av NAS"),
                       "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten")}
                 if not ny["stang"] < ny["lag"] < ny["avbrott"]:
                     raise Ogiltigt("Nivåerna ska ligga i ordning: avstängning lägst, sedan lågt batteri och strömavbrott högst.")
+                if not ny["stang"] < ny["dator"] < ny["avbrott"]:
+                    raise Ogiltigt("Datorns nivå ska ligga över NAS:ens, eftersom vakten tystnar när NAS:en stängs av, och under strömavbrott.")
                 i["nivaer"] = ny
             if "avstangning" in j:
                 i["avstangning"] = j["avstangning"] is True
+            if "datoravstangning" in j:
+                i["datoravstangning"] = j["datoravstangning"] is True
             if "sparas" in j:
                 i["sparas"] = {"minuter_dagar": heltal(j["sparas"]["minuter_dagar"], 7, 1095, "Minutvärden"),
                                "timmar_ar": heltal(j["sparas"]["timmar_ar"], 1, 20, "Timvärden")}
@@ -416,6 +429,7 @@ def spara():
                 for typ in i["larm"]:
                     if typ in j["larm"]:
                         i["larm"][typ] = {k: j["larm"][typ].get(k) is True for k in ("telegram", "sms", "samtal")}
+                i["larm"]["dator"]["samtal"] = False      # det finns ingen inspelning för det larmet
         except (KeyError, TypeError, AttributeError):
             raise Ogiltigt("Något fält saknas eller är ogiltigt.") from None
         lager.spara_installningar(i)
@@ -509,6 +523,36 @@ def testa(kanal):
 def testa_avstangning():
     skriv(os.path.join(SIGNAL, "prov"), str(int(time.time())))
     return jsonify(ok=True)
+
+
+@app.post("/api/testa-dator")
+def testa_dator():
+    if not vakten.aktiva_datorer(time.time()):
+        raise Ogiltigt("Ingen dator har frågat de senaste fem minuterna. Installera skriptet på datorn först.")
+    vakten.datorprov = int(time.time())
+    return jsonify(ok=True)
+
+
+@app.get("/api/dator")
+def dator():
+    """Skriptet på datorn frågar här, utan inloggning. Svaret säger bara om det är dags att stänga av."""
+    namn, prov, t = request.args.get("namn", ""), request.args.get("prov", ""), time.time()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,63}", namn):
+        raise Ogiltigt("Datorns namn saknas eller är ogiltigt.")
+    for k, d in list(vakten.datorer.items()):
+        if t - d["sag"] > 30 * 86400:
+            vakten.datorer.pop(k, None)
+    if namn not in vakten.datorer and len(vakten.datorer) >= 20:
+        raise Ogiltigt("För många datorer.")
+    d = vakten.datorer.setdefault(namn, {"sag": 0, "prov": 0})
+    d["sag"] = int(t)
+    if prov and prov == str(vakten.datorprov):
+        d["prov"] = vakten.datorprov
+    farsk = bool(vakten.senast_ts and t - vakten.senast_ts < 300)
+    pagar = lager.kor("SELECT max(id) id FROM avbrott WHERE slut IS NULL")[0]["id"]
+    return jsonify(stang=bool(lager.installningar()["datoravstangning"] and vakten.v.dator_lagt and farsk),
+                   avbrott=pagar or 0, pct=vakten.senaste["pct"] if vakten.senaste else None,
+                   prov=vakten.datorprov if t - vakten.datorprov < 600 else 0)
 
 
 if __name__ == "__main__":

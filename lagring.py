@@ -1,4 +1,5 @@
 """SQLite: mätvärden, händelser, avbrott, utskick och inställningar."""
+import copy
 import json
 import os
 import sqlite3
@@ -14,12 +15,14 @@ FORVALT = {
              "ljudbas": "https://cdn.jsdelivr.net/gh/DynamiteBob/pecron-vakt@main/ljud/"},
     "mottagare": [],                       # {namn, nummer, sms, samtal}
     "samtal": {"forsok": 3, "vantan": 2},  # minuter mellan försöken
-    "nivaer": {"avbrott": 95, "lag": 50, "stang": 20, "kapacitet": 2048},
+    "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048},
     "avstangning": False,
+    "datoravstangning": False,
     "sparas": {"minuter_dagar": 90, "timmar_ar": 5},
     "larm": {
         "avbrott":     {"telegram": True, "sms": True, "samtal": True},
         "lag":         {"telegram": True, "sms": False, "samtal": False},
+        "dator":       {"telegram": True, "sms": False, "samtal": False},
         "stang":       {"telegram": True, "sms": True, "samtal": False},
         "tillbaka":    {"telegram": True, "sms": False, "samtal": False},
         "kontakt":     {"telegram": True, "sms": False, "samtal": False},
@@ -74,7 +77,7 @@ class Lager:
         self.kor("INSERT OR REPLACE INTO varde VALUES(?,?)", namn, json.dumps(v))
 
     def installningar(self):
-        return sla_ihop(FORVALT, self.las_varde("installningar", {}))
+        return sla_ihop(copy.deepcopy(FORVALT), self.las_varde("installningar", {}))
 
     def spara_installningar(self, i):
         self.satt_varde("installningar", i)

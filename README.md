@@ -1,6 +1,6 @@
 # Pecron-vakt
 
-Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi var 20:e sekund. Alla avläsningar sparas i ett dygn, därefter ett värde i minuten. Vakten larmar via Telegram, SMS och telefonsamtal vid strömavbrott och kan stänga av NAS:en ordnat innan batteriet är tomt.
+Övervakar en Pecron-kraftstation som används som UPS åt en Synology NAS. Batteriet läses av lokalt över wifi var 20:e sekund. Alla avläsningar sparas i ett dygn, därefter ett värde i minuten. Vakten larmar via Telegram, SMS och telefonsamtal vid strömavbrott och kan stänga av NAS:en och datorer med Windows ordnat innan batteriet är tomt.
 
 Vakten kan inte styra Pecron. Den läser bara.
 
@@ -14,6 +14,7 @@ Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför rä
 |---|---|
 | Strömavbrott (95 %) | Telegram, SMS, samtal |
 | Lågt batteri (50 %) | Telegram |
+| Avstängning av dator (30 % i två minuter) | Telegram |
 | Avstängning av NAS (20 % i två minuter) | Telegram, SMS |
 | Strömmen är tillbaka | Telegram |
 | Ingen avläsning på 15 minuter, och när kontakten är tillbaka | Telegram |
@@ -52,6 +53,22 @@ Containern stänger inte av något själv. Den skriver en signalfil som DSM läs
 
 NAS:en startas för hand när strömmen är tillbaka.
 
+## Stänga av datorn
+
+En dator med Windows 10 eller 11 på samma kraftstation kan stängas av vid en egen nivå. Den ska ligga över NAS:ens, eftersom vakten tystnar när NAS:en stängs av.
+
+1. Inställningar → Avstängning av dator: kopiera kommandot och kör det i PowerShell på datorn, som vanlig användare.
+2. Tryck på Prova utan att stänga av. En ruta ska visas på datorn.
+3. Kryssa i Stäng av datorn vid datorns nivå och spara.
+
+Datorn frågar vakten två gånger i minuten, så ingen port öppnas på den. Vid signal visas en nedräkning på två minuter. Trycker du på Avbryt frågar den inte igen under samma strömavbrott. Annars går datorn i viloläge, så att det som är öppet finns kvar. Saknas viloläge stängs den av, och då försvinner det som inte är sparat. Slå på viloläge med `powercfg /hibernate on` som administratör.
+
+Skriptet körs bara när någon är inloggad, även om skärmen är låst. Det går att installera på flera datorer, och alla följer samma nivå. Ta bort det med:
+
+```
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\PecronVakt\pecron-dator.ps1" -Avinstallera
+```
+
 ## Uppdatering
 
 ```
@@ -80,6 +97,7 @@ sudo docker exec pecron-vakt python -c "from lagring import Lager; Lager('/data/
 
 ```
 pip install flask waitress pytest && python -m pytest tester
+pwsh tester/test_dator.ps1
 ```
 
 ## Tack till

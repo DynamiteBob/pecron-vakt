@@ -18,7 +18,7 @@ import app as A
 import larm as L
 from vakt import Forbindelse, Vakt
 
-N = {"avbrott": 95, "lag": 50, "stang": 20, "kapacitet": 2048}
+N = {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048}
 TOKEN = "12345678:abcdefghijklmnopqrstuvwxyz"
 
 
@@ -168,7 +168,7 @@ def test_hemligheter_syns_aldrig(k):
 
 
 @pytest.mark.parametrize("j", [
-    {"nivaer": {"avbrott": 40, "lag": 50, "stang": 20, "kapacitet": 2048}}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"}, {"ip": "nas"},
+    {"nivaer": {**N, "avbrott": 40}}, {"nivaer": {**N, "dator": 20}}, {"nivaer": {**N, "dator": 95}}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"}, {"ip": "nas"},
     {"mottagare": [{"namn": "A", "nummer": "abc", "sms": True, "samtal": True}]}, {"mottagare": [{}]}, {"elks": {"avsandare": "Åäö"}},
     {"samtal": {"forsok": 99, "vantan": 2}}, {"sparas": {"minuter_dagar": 1, "timmar_ar": 5}}, {"telegram": {"token": "x/../y"}}, {"nivaer": 5}])
 def test_ogiltiga_installningar(k, j):
@@ -236,3 +236,42 @@ def test_avbrott_och_signal(k, monkeypatch):
     assert len({x["ts"] // 60 for x in glesa}) == len(glesa) == len({x["ts"] // 60 for x in sparade})                    # sedan ett värde i minuten
     A.lager.rensa(A.lager.installningar(), n + 91 * 86400)
     assert not A.lager.rader("SELECT * FROM matning") and A.lager.historik(int(n - 86400 * 30), int(n + 91 * 86400))   # timvärden kvar
+
+
+def test_datorn_har_egen_niva():
+    lagt, larm = [], []
+    v = Vakt(lambda t, x: larm.append(t), lambda nu: larm.append("signal"), 0)
+    for i, a in enumerate(NORMAL + ner(100, 15) + upp(15, 40)):
+        v.steg(i * 60, a, N, False, True)
+        if v.dator_lagt: lagt.append(a)
+    assert max(x["pct"] for x in lagt) == 30 and not any(x["inn"] for x in lagt)
+    assert larm == ["avbrott", "lag", "dator", "stang", "tillbaka"]
+    for s in range(1, 8): v.steg(10_000 + s * 60, m(30 - s), N, False, True)
+    assert v.dator_lagt
+    v.steg(10_600, None, N, False, True); assert not v.dator_lagt                  # utan avläsning ges ingen signal
+
+
+def test_datorn_fragar(k, monkeypatch):
+    fyll(k); i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.5", auth_key="x"); A.lager.spara_installningar(i)
+    klocka = [1_800_000_000.0]; monkeypatch.setattr(A.time, "time", lambda: klocka[0])
+    serie = NORMAL + ner(100, 25); monkeypatch.setattr(A, "vakten", A.Overvakning(lambda p: serie.pop(0)))
+    c = A.app.test_client(); fraga = lambda x="": c.get("/api/dator?namn=KONTOR-1" + x)
+    assert k.post("/api/testa-dator", json={}, headers=H).status_code == 400       # ingen dator har frågat än
+    assert c.get("/api/dator").status_code == 400 and c.get("/api/dator?namn=<b>").status_code == 400
+    assert fraga().json == {"stang": False, "avbrott": 0, "pct": None, "prov": 0}
+    while serie: A.vakten.ett_varv(); klocka[0] += 60
+    assert not fraga().json["stang"]                                               # avslagen från början
+    assert k.put("/api/installningar", json={"datoravstangning": True}, headers=H).status_code == 200
+    s = fraga().json; assert s["stang"] and s["avbrott"] and s["pct"] == 25
+    klocka[0] += 400; assert not fraga().json["stang"]                             # för gammal avläsning
+    assert c.post("/api/testa-dator", json={}, headers=H).status_code == 401
+    assert k.post("/api/testa-dator", json={}, headers=H).status_code == 200
+    p = fraga().json["prov"]; assert p and k.get("/api/nu").json["datorer"][0]["prov"] == 0
+    fraga(f"&prov={p}"); assert k.get("/api/nu").json["datorer"][0]["prov"] == p
+    klocka[0] += 700; assert fraga().json["prov"] == 0
+    for n in range(30): c.get(f"/api/dator?namn=x{n}")
+    assert len(A.vakten.datorer) == 20
+
+
+def test_nyinstallation_andrar_inte_forvalen(k):
+    for _ in range(2): assert k.get("/api/installningar").status_code == 200 and k.get("/api/nu").status_code == 200

@@ -63,14 +63,14 @@ async function visaNu() {
   document.title = (m.pct != null ? `${m.pct} % · ` : '') + 'Pecron-vakt';
   $('#pct').textContent = tal(m.pct);
   $('#fyllning').style.width = (m.pct || 0) + '%';
-  $('#gransstang').style.left = n.nivaer.stang + '%'; $('#granslag').style.left = n.nivaer.lag + '%';
-  $('#under').textContent = (n.ts ? `Avläst ${tidsek(n.ts)}. ` : '') + `Strecken visar lågt batteri (${n.nivaer.lag} %) och avstängning (${n.nivaer.stang} %).`;
+  $('#gransstang').style.left = n.nivaer.stang + '%'; $('#granslag').style.left = n.nivaer.lag + '%'; $('#gransdator').style.left = n.nivaer.dator + '%';
+  $('#under').textContent = (n.ts ? `Avläst ${tidsek(n.ts)}. ` : '') + `Strecken visar lågt batteri (${n.nivaer.lag} %) och avstängning av dator (${n.nivaer.dator} %) och NAS (${n.nivaer.stang} %).`;
   $('#volt').textContent = m.volt == null ? '–' : tal(m.volt, 1) + ' V';
   $('#temp').textContent = m.temp == null ? '–' : tal(m.temp) + ' °C';
   $('#inn').textContent = m.inn == null ? '–' : tal(m.inn) + ' W';
   $('#ut').textContent = m.ut == null ? '–' : tal(m.ut) + ' W';
   $('#kvar').textContent = n.timmar_kvar == null ? '–' : varaktighet(n.timmar_kvar * 3600);
-  $('#avst').textContent = n.avstangning ? 'På' : 'Av';
+  $('#avst').textContent = n.avstangning ? 'På' : 'Av'; $('#avstdator').textContent = n.datoravstangning ? 'På' : 'Av';
   const saknas = [];
   if (n.status === 'ej-kopplad') saknas.push('Koppla Pecron.');
   if (!n.larmvagar.telegram && !n.larmvagar.sms) saknas.push('Lägg in Telegram eller 46elks. Annars kan inga larm skickas.');
@@ -162,7 +162,7 @@ setInterval(() => uppdatera(false), 5000);
 document.addEventListener('visibilitychange', () => uppdatera(true));
 
 /* ---------- händelser ---------- */
-const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };
+const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', dator: 'Avstängning av dator', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };
 const KANAL = { telegram: 'Telegram', sms: 'SMS', samtal: 'Samtal' };
 async function visaHandelser() {
   let h; try { h = await api('handelser'); } catch { return; }
@@ -194,14 +194,20 @@ async function visaInstallningar() {
   for (const n in inst.nivaer) falt('nivaer', n).value = inst.nivaer[n];
   for (const n in inst.sparas) falt('sparas', n).value = inst.sparas[n];
   falt('avstangning', 'avstangning').checked = inst.avstangning;
+  falt('datoravstangning', 'datoravstangning').checked = inst.datoravstangning;
+  $('#datorkommando').textContent = `$f = "$env:TEMP\\pecron-dator.ps1"; Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/DynamiteBob/pecron-vakt/main/pecron-dator.ps1 -OutFile $f; powershell -ExecutionPolicy Bypass -File $f -Adress ${location.origin}`;
   $('.matris tbody').replaceChildren(...Object.entries(inst.larm).map(([t, v]) => el('tr', {}, el('td', { textContent: TYP[t] }),
-    ...Object.keys(KANAL).map((k) => { const i = el('input', { type: 'checkbox', checked: v[k], name: `${t}.${k}` }); i.setAttribute('aria-label', `${TYP[t]}: ${KANAL[k]}`); return el('td', {}, i); }))));
+    ...Object.keys(KANAL).map((k) => { if (t === 'dator' && k === 'samtal') return el('td', { textContent: '–' }); const i = el('input', { type: 'checkbox', checked: v[k], name: `${t}.${k}` }); i.setAttribute('aria-label', `${TYP[t]}: ${KANAL[k]}`); return el('td', {}, i); }))));
   skriptstatus();
 }
 async function skriptstatus() {
   const n = await api('nu'), ok = n.skript && Date.now() / 1000 - n.skript < 900;
   $('#skript').textContent = ok ? `Skriptet i DSM kördes senast ${tid(n.skript)}.` : 'Skriptet i DSM är inte igång. Lägg in det i Schemaläggaren enligt README.';
-  return n;
+  datorstatus(n); return n;
+}
+function datorstatus(n) {
+  $('#datorer').textContent = n.datorer.length ? n.datorer.map((d) => `${d.namn} frågade senast ${tid(d.sag)}.`).join(' ') : 'Ingen dator har frågat sedan vakten startade.';
+  $('#datorinstall').open ||= !n.datorer.length;
 }
 function person(m = { namn: '', nummer: '', sms: true, samtal: true }) {
   const kryss = (k, t) => el('label', { className: 'kryss' }, Object.assign(el('input', { type: 'checkbox', checked: m[k] }), { name: k }), t);
@@ -218,8 +224,9 @@ const DELAR = {
   elks: () => ({ elks: str('elks', 'anvandare', 'losenord', 'avsandare', 'nummer', 'ljudbas') }),
   mottagare: () => ({ samtal: num('mottagare', 'forsok', 'vantan'), mottagare: $$('.person').map((p) => ({ namn: $('[name=namn]', p).value, nummer: $('[name=nummer]', p).value, sms: $('[name=sms]', p).checked, samtal: $('[name=samtal]', p).checked })) }),
   larm: () => { const l = {}; $$('.matris input').forEach((i) => { const [t, k] = i.name.split('.'); (l[t] ||= {})[k] = i.checked; }); return { larm: l }; },
-  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'stang', 'kapacitet') }),
+  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet') }),
   sparas: () => ({ sparas: num('sparas', 'minuter_dagar', 'timmar_ar') }),
+  datoravstangning: () => ({ datoravstangning: falt('datoravstangning', 'datoravstangning').checked }),
   avstangning: () => ({ avstangning: falt('avstangning', 'avstangning').checked }),
 };
 const svara = (f, t, fel) => { const s = $('.svar', f); s.textContent = t; s.className = 'svar ' + (fel ? 'fel' : 'ok'); };
@@ -282,6 +289,12 @@ const GOR = {
     const fore = (await api('nu')).provsvar || 0; await api('testa-avstangning', 'POST');
     for (let i = 0; i < 26; i++) { await new Promise((r) => setTimeout(r, 5000)); const n = await skriptstatus(); if (n.provsvar > fore) return 'Skriptet tog emot signalen. Avstängningen fungerar så långt det går att prova.'; }
     throw new Error('Skriptet svarade inte inom två minuter. Kontrollera uppgiften i DSM:s Schemaläggare.');
+  },
+  'testa-dator': async () => {
+    await api('testa-dator', 'POST');
+    for (let i = 0; i < 18; i++) { await new Promise((r) => setTimeout(r, 5000)); const n = await api('nu'); datorstatus(n);
+      const svar = n.datorer.filter((d) => n.datorprov && d.prov === n.datorprov); if (svar.length) return `${svar.map((d) => d.namn).join(' och ')} tog emot signalen.`; }
+    throw new Error('Datorn svarade inte inom en och en halv minut. Kontrollera att den är på och att du är inloggad.');
   },
   'ny-mottagare': async () => { $('#mottagare').append(person()); $$('.person [name=namn]').at(-1).focus(); return ' '; },
   'logga-ut': async () => { await api('logga-ut', 'POST'); await visaDorr(); return ' '; },
