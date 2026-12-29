@@ -135,8 +135,10 @@
 
   <form class="kort" data-del="nivaer">
     <h2>Nivåer</h2>
+    <label>Strömavbrott, spänning under så här många volt <input name="volt" type="number" min="10" max="60" step="0.1"></label>
+    <p class="dampad">Fulladdad på nätström har E2400LFP visat 55,7 V som lägst, och 54,4 V eller mindre vid avbrott. En gräns nära 55,7 V kan ge falsklarm.</p>
     <label>Strömavbrott på spänning, sekunder <input name="volttid" type="number" min="0" max="900"></label>
-    <p class="dampad">Larmar när spänningen har fallit under 55 V och Pecron inte har laddat under så lång tid. 0 stänger av larmet på spänning.</p>
+    <p class="dampad">Larmar när spänningen har varit under gränsen så länge utan att Pecron laddar. 0 stänger av larmet på spänning.</p>
     <label>Strömavbrott, procent <input name="avbrott" type="number" min="5" max="99"></label>
     <p class="dampad">Reserv om spänningen inte har gett larm. Larmar när batteriet är här, sjunker och inte laddas. Ska ligga under den nivå där Pecron normalt börjar ladda igen.</p>
     <label>Lågt batteri, procent <input name="lag" type="number" min="5" max="99"></label>

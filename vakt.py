@@ -102,7 +102,6 @@ class Vakt:
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
     HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
     HOPPTID = 60      # sekunder som ett större fall ska hålla i sig innan det godtas
-    NATVOLT = 55      # E2400LFP ligger på minst 55,7 V fulladdad på nätström och faller under 55 V direkt vid ett avbrott
     MINNE = ("avbrott", "voltavbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
@@ -118,6 +117,7 @@ class Vakt:
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
         self.laddar = self.sjunker = False
+        self.voltgrans = None             # gränsen vid förra avläsningen
         self.natvolt = False              # spänningen har visat nätström sedan det senaste avbrottet
         self.voltfall = None              # (tid, procent) när spänningen föll
         self.sista_pct = None             # senaste nivån som godtogs
@@ -164,7 +164,11 @@ class Vakt:
         tid = tidstext(m, nivaer, skarp, skarp_dator)
 
         volt = m["volt"] or 0                    # 0 är ett mätfel och säger ingenting
-        if volt >= self.NATVOLT:
+        grans = nivaer["volt"]
+        if self.voltgrans not in (None, grans):  # en ändrad gräns får inte i sig ge larm, så nätström ska synas på nytt
+            self.natvolt, self.voltfall, self.voltavbrott = False, None, False
+        self.voltgrans = grans
+        if volt >= grans:
             self.natvolt, self.voltfall = True, None
         elif self.laddar:
             self.voltfall = None
@@ -217,7 +221,7 @@ class Vakt:
                     else "Avstängningen är inte påslagen, så Synologyn fortsätter tills batteriet är tomt."))
 
         tillbaka = self.laddar or stiger
-        if self.avbrott and (tillbaka or self.voltavbrott and volt >= self.NATVOLT):
+        if self.avbrott and (tillbaka or self.voltavbrott and volt >= grans):
             self.avbrott = self.voltavbrott = False
             self.larma("tillbaka", f"Strömmen är tillbaka{', Pecron laddar' if tillbaka else ''}. Batteri {pct} %.")
         def over(niva): return tillbaka or pct >= min(100, nivaer[niva] + 5)

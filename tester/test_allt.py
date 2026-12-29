@@ -19,7 +19,7 @@ import app as A
 import larm as L
 from vakt import Forbindelse, Vakt
 
-N = {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048, "volttid": 60}
+N = {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048, "volt": 55, "volttid": 60}
 TOKEN = "12345678:abcdefghijklmnopqrstuvwxyz"
 
 
@@ -283,7 +283,7 @@ def test_nyinstallation_andrar_inte_forvalen(k):
 
 @pytest.mark.parametrize("a,l,d,s", list(itertools.permutations((80, 60, 40, 20))) + [(95, 50, 70, 60)])
 def test_nivaerna_ar_oberoende(k, a, l, d, s):
-    n = {"avbrott": a, "lag": l, "dator": d, "stang": s, "kapacitet": 2048, "volttid": 60}
+    n = {"avbrott": a, "lag": l, "dator": d, "stang": s, "kapacitet": 2048, "volt": 55, "volttid": 60}
     assert k.put("/api/installningar", json={"nivaer": n}, headers=H).status_code == 200 and A.lager.installningar()["nivaer"] == n
     larm, omg = [], set()
     v = Vakt(lambda t, x: larm.append((t, p["pct"])), lambda nu: None, 0)
@@ -432,3 +432,19 @@ def test_volttid_sparas_och_gamla_sidor_fungerar(k):
         assert k.put("/api/installningar", json={"nivaer": j}, headers=H).status_code == 200
         assert A.lager.installningar()["nivaer"]["volttid"] == vantat
     assert k.put("/api/installningar", json={"nivaer": {**N, "volttid": 901}}, headers=H).status_code == 400
+
+
+def test_spanningsgransen_gar_att_andra(k):
+    for volt, kod in ((54.5, 200), (9, 400), (61, 400), ("55", 400), (True, 400)):
+        assert k.put("/api/installningar", json={"nivaer": {**N, "volt": volt}}, headers=H).status_code == kod
+        assert A.lager.installningar()["nivaer"]["volt"] == 54.5
+    gammal = {x: y for x, y in N.items() if x != "volt"}
+    assert k.put("/api/installningar", json={"nivaer": gammal}, headers=H).status_code == 200
+    assert A.lager.installningar()["nivaer"]["volt"] == 54.5
+    larmat, o = [], None
+    o = Vakt(lambda t, x: larmat.append(t), larmat.append, 0)
+    serie = [(55.9, 52)] + [(53, 52)] * 20 + [(55.9, 57)] * 20 + [(55.9, 55)] + [(53, 55)] * 9 + [(53, 52)] * 9 + [(53.9, 52)]
+    lage = []
+    for i, (volt, grans) in enumerate(serie):
+        o.steg(i * 10, v(volt), {**N, "volt": grans}, False); lage.append(len(larmat))
+    assert larmat == ["avbrott"] and lage[41] == 0        # 53 V är över 52 V, och en höjd gräns larmar inte i sig
