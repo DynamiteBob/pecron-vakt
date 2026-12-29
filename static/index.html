@@ -62,7 +62,8 @@
   <p id="tomt" class="dampad" hidden>Inga mätvärden för perioden än. Graferna fylls på vid varje avläsning.</p>
   <div id="grafer"></div>
   <details id="tabell"><summary>Visa som tabell</summary><div class="rulla"><table><thead></thead><tbody></tbody></table></div></details>
-  <p><a id="csv" href="#" download>Hämta perioden som CSV</a></p>
+  <p class="csv">Hämta mätvärden som CSV:
+    <a href="/api/historik.csv?dagar=0.125" download>3 h</a> <a href="/api/historik.csv?dagar=0.25" download>6 h</a> <a href="/api/historik.csv?dagar=1" download>Dygn</a> <a href="/api/historik.csv?dagar=7" download>Vecka</a> <a href="/api/historik.csv?dagar=30" download>Månad</a> <a href="/api/historik.csv?dagar=365" download>År</a></p>
   <details id="alla"><summary>Alla värden från Pecron</summary><pre></pre></details>
 </section>
 
@@ -134,8 +135,10 @@
 
   <form class="kort" data-del="nivaer">
     <h2>Nivåer</h2>
+    <label>Strömavbrott på spänning, sekunder <input name="volttid" type="number" min="0" max="900"></label>
+    <p class="dampad">Larmar när spänningen har fallit under 55 V och Pecron inte har laddat under så lång tid. 0 stänger av larmet på spänning.</p>
     <label>Strömavbrott, procent <input name="avbrott" type="number" min="5" max="99"></label>
-    <p class="dampad">Larmar när batteriet är här, sjunker och inte laddas. Ska ligga under den nivå där Pecron normalt börjar ladda igen.</p>
+    <p class="dampad">Reserv om spänningen inte har gett larm. Larmar när batteriet är här, sjunker och inte laddas. Ska ligga under den nivå där Pecron normalt börjar ladda igen.</p>
     <label>Lågt batteri, procent <input name="lag" type="number" min="5" max="99"></label>
     <label>Avstängning av dator, procent <input name="dator" type="number" min="5" max="99"></label>
     <label>Avstängning av NAS, procent <input name="stang" type="number" min="5" max="99"></label>

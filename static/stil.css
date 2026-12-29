@@ -64,3 +64,4 @@ pre{overflow:auto;max-height:24rem;background:var(--yta);border:1px solid var(--
 .person .knappar{align-items:center;gap:1.1rem}.person .kryss{margin:0}
 #uppstart{margin-bottom:1rem}#uppstart ul{margin:.4rem 0 0;padding-left:1.2rem}
 @media (max-width:52rem){.lage,#grafer{grid-template-columns:minmax(0,1fr)}.niva{border-right:0;border-bottom:1px solid var(--linje)}#installningar{columns:1}.varden div{padding:.6rem 1.25rem}.val{width:100%}.val button{flex:1;padding-inline:.2rem}}
+.csv a{display:inline-block;padding:.35rem .4rem}

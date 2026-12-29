@@ -93,7 +93,7 @@ async function visaGrafer() {
   const nr = ++hamtning, d = dagar, ts = nuTs; let h;
   try { h = await api('historik?dagar=' + d); } catch { return; }
   if (nr !== hamtning) return;
-  hist = h; $('#csv').href = '/api/historik.csv?dagar=' + d;
+  hist = h;
   // Samma period: byt bara värdena, så att sidan inte hoppar och markören i grafen står kvar.
   if (ritad.dagar === d && ritad.antal > 2 && hist.ts.length > 2) ritade.forEach((u) => u.nyaVarden()); else rita();
   ritad = { dagar: d, ts, antal: hist.ts.length, nar: Date.now() }; tabell();
@@ -237,7 +237,7 @@ const DELAR = {
   mottagare: () => ({ samtal: num('mottagare', 'forsok', 'vantan'), mottagare: $$('.person').map((p) => ({ namn: $('[name=namn]', p).value, nummer: $('[name=nummer]', p).value, sms: $('[name=sms]', p).checked, samtal: $('[name=samtal]', p).checked })) }),
   larm: () => ({ larm: kryssen('#larmtabell') }),
   steg: () => ({ steg: kryssen('#stegtabell') }),
-  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet') }),
+  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet', 'volttid') }),
   sparas: () => ({ sparas: num('sparas', 'minuter_dagar', 'timmar_ar') }),
   datoravstangning: () => ({ datoravstangning: falt('datoravstangning', 'datoravstangning').checked }),
   avstangning: () => ({ avstangning: falt('avstangning', 'avstangning').checked }),
