@@ -482,3 +482,25 @@ def test_timeout_efter_skickat_samtal_ringer_inte_direkt_igen(k, monkeypatch):
     monkeypatch.setattr(L, "_http", http)
     A.larm.ring("avbrott", A.lager.installningar()["mottagare"][:1], A.larm.omgang)
     assert sovit == [120, 120]                                     # vanliga försök, med den inställda väntan
+
+
+def test_sms_och_telegram_provas_tatt_nar_natet_ligger_nere(k, monkeypatch):
+    fyll(k); klocka = [1_800_000_000]; monkeypatch.setattr(L.time, "time", lambda: klocka[0])
+    s = HTTPServer(("127.0.0.1", 0), Falsk); dod = f"http://127.0.0.1:{s.server_port}"; s.server_close()
+    riktig = L.ELKS; monkeypatch.setattr(L, "ELKS", dod); monkeypatch.setattr(L, "TELEGRAM", dod)
+    A.larm.larma("lag", "x", {"telegram": True, "sms": True})
+    vantan = lambda: {u["nasta"] - klocka[0] for u in A.lager.rader("SELECT nasta FROM utskick WHERE status='kö'")}
+    for _ in range(60):
+        A.larm.tom_ko(); assert vantan() == {30}
+        klocka[0] += 30
+    A.larm.tom_ko(); assert vantan() == {300}                      # efter en halvtimme glesare
+    klocka[0] += 300; monkeypatch.setattr(L, "ELKS", riktig); monkeypatch.setattr(L, "TELEGRAM", riktig)
+    A.larm.tom_ko()
+    assert {u["status"] for u in A.lager.rader("SELECT status FROM utskick")} == {"skickat"} and len(Falsk.anrop) == 2
+
+    A.lager.kor("DELETE FROM utskick")
+    def http(url, data=None, huvuden=None): raise TimeoutError       # skickat men inget svar: längre väntan för varje gång
+    monkeypatch.setattr(L, "_http", http); A.larm.larma("lag", "x", {"telegram": True, "sms": True})
+    for vantat in (30, 60, 120, 240, 300):
+        A.larm.tom_ko(); assert vantan() == {vantat}
+        klocka[0] += vantat
