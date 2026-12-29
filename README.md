@@ -96,7 +96,7 @@ sudo docker exec pecron-vakt python -c "from lagring import Lager; Lager('/data/
 
 - Nycklarna till Telegram, 46elks och Pecron ligger i klartext i `data/vakt.db`, som bara root kan läsa. De visas aldrig i gränssnittet efter att de har sparats.
 - Larm vid strömavbrott kräver att router och internet också har reservström.
-- Når vakten inte 46elks, till exempel medan routern byter till en reservuppkoppling, försöker den ringa igen var 30:e sekund i ungefär 30 minuter. Det räknas inte som uppringningsförsök. SMS och Telegram provas igen i två timmar.
+- Når vakten inte 46elks, till exempel medan routern byter till en reservuppkoppling, försöker den ringa igen var 30:e sekund i ungefär 30 minuter. Det räknas inte som uppringningsförsök. SMS och Telegram provas igen lika tätt den första halvtimmen, sedan glesare i upp till två timmar.
 - Vid samtal hämtar 46elks inspelningarna i `ljud/` via jsDelivr. Ingenting på NAS:en behöver nås från internet.
 - En röstbrevlåda räknas som att någon svarat. Använd därför SMS tillsammans med samtal.
 - Tidsberäkningen räknar med 15 % förlust. Kapaciteten är förvald för E2400LFP (2 048 Wh). Andra modeller är inte provade.

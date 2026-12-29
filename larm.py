@@ -39,6 +39,8 @@ def telegram(i, metod, **data):
                 403: "Boten får inte skriva i chatten. Öppna boten och tryck på Starta.",
                 400: "Telegram hittar inte chatten."}.get(e.code, f"Telegram svarade med fel {e.code}.")
         raise Fel(text, e.code in (400, 401, 403, 404)) from None
+    except urllib.error.URLError as e:
+        raise Fel(f"Kunde inte nå Telegram ({type(e.reason).__name__}).", ansluten=False) from None
     except Exception as e:
         raise Fel(f"Kunde inte nå Telegram ({type(e).__name__}).") from None
 
@@ -66,8 +68,8 @@ def elks(i, vag, data=None):
 class Larm:
     GILTIGT = 2 * 3600       # äldre utskick än så är inte längre intressanta
     VANTAR = "väntar på nätet"
-    NATVANTAN = 30           # sekunder mellan försöken att nå 46elks när nätet ligger nere
-    NATFORSOK = 60           # så många sådana försök, ungefär 30 minuter, räknas inte som ringförsök
+    NATVANTAN = 30           # sekunder mellan försöken när nätet ligger nere
+    NATFORSOK = 60           # så många sådana försök, ungefär 30 minuter, sedan glesare. De räknas inte som ringförsök
 
     def __init__(self, lager, sov=time.sleep):
         self.lager, self.sov = lager, sov
@@ -102,7 +104,7 @@ class Larm:
 
     def _arbeta(self):
         while True:
-            self.vacker.wait(15)
+            self.vacker.wait(5)
             self.vacker.clear()
             try:
                 self.tom_ko()
@@ -124,8 +126,11 @@ class Larm:
                     self._klar(u["id"], "misslyckades", str(e))
                 else:
                     n = u["forsok"] + 1
+                    # Har anropet skickats kan meddelandet ha gått fram. Då är väntan längre, så att det inte blir många dubbletter.
+                    tatt = not e.ansluten and nu - u["ts"] < self.NATVANTAN * self.NATFORSOK
+                    vanta = self.NATVANTAN if tatt else min(300, 15 * 2 ** min(n, 5))
                     self.lager.kor("UPDATE utskick SET forsok=?, nasta=?, detalj=? WHERE id=?",
-                                   n, nu + min(300, 15 * 2 ** min(n, 5)), str(e), u["id"])
+                                   n, nu + vanta, str(e), u["id"])
 
     def _klar(self, id_, status, detalj):
         self.lager.kor("UPDATE utskick SET status=?, detalj=? WHERE id=?", status, detalj, id_)
