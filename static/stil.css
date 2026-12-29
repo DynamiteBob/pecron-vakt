@@ -37,7 +37,7 @@ details{margin-top:.9rem}summary{cursor:pointer;padding:.35rem 0;color:var(--lan
 .stapel i{display:block;height:100%;width:0;background:var(--bla);border-radius:4px}
 .stapel b{position:absolute;top:-.25rem;bottom:-.25rem;width:2px;background:var(--text)}
 .varden{display:grid;grid-template-columns:1fr 1fr;margin:0;align-content:center}
-.varden div{padding:.7rem 1.25rem}
+.varden div{padding:.7rem 1.25rem}.varden .bred{grid-column:1/-1}.varden p{margin:0;padding:0 1.25rem .9rem}
 dt{color:var(--dampad);font-size:.85rem}dd{margin:0;font-size:1.3rem;font-weight:500}
 [data-s=god]{color:var(--god)}[data-s=varning]{color:var(--varning)}[data-s=kritisk]{color:var(--kritisk)}
 #status{color:var(--text)}

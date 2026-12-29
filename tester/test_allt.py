@@ -292,3 +292,39 @@ def test_nivaerna_ar_oberoende(k, a, l, d, s):
         vid = [x for t, x in larm if t == typ]
         assert len(vid) == 2 and all(niva - 1 <= x <= niva for x in vid), (typ, vid)       # ett larm per avbrott, vid sin egen nivå
     assert len(omg) == 2 and 0 not in omg and sum(t == "tillbaka" for t, _ in larm) == 2
+
+
+def test_tillfalligt_nollvarde_larmar_inte(k, monkeypatch):
+    fyll(k)
+    larmat, serie = [], []
+    klocka = itertools.count(time.time(), 20)
+    o = A.Overvakning(lambda p: serie.pop(0))
+    monkeypatch.setattr(A.time, "time", lambda: nu[0])
+    monkeypatch.setattr(o, "larma", lambda t, x: larmat.append(t)); o.v.larma = o.larma
+    i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.50", auth_key="x"); A.lager.spara_installningar(i)
+    nu = [0]
+
+    def varv(*pct):
+        serie.extend(m(p) for p in pct)
+        for _ in pct:
+            nu[0] = next(klocka); o.ett_varv()
+
+    varv(100, 100, 0, 0, 99, 0, *[99] * 40)
+    assert larmat == [] and o.senaste["pct"] == 99
+    assert A.lager.rader("SELECT min(pct) p FROM matning")[0]["p"] == 99
+    varv(40, 40)
+    assert larmat == []
+    varv(40)                                                        # ett verkligt fall godtas efter en minut
+    assert larmat == ["avbrott", "lag"]
+
+
+def test_tid_kvar_till_varje_niva(k):
+    A.vakten.senaste = m(99, ut=346)
+    i = A.lager.installningar(); i["nivaer"].update(dator=70, stang=35); A.lager.spara_installningar(i)
+    t = k.get("/api/nu").json["timmar_kvar"]
+    assert {n: round(h, 2) for n, h in t.items()} == {"dator": 1.46, "stang": 3.22, "tomt": 4.98}
+    A.vakten.senaste = m(60)
+    t = k.get("/api/nu").json["timmar_kvar"]
+    assert t["dator"] == 0 and t["stang"] > 0
+    A.vakten.senaste = None
+    assert set(k.get("/api/nu").json["timmar_kvar"].values()) == {None}

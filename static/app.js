@@ -69,7 +69,8 @@ async function visaNu() {
   $('#temp').textContent = m.temp == null ? '–' : tal(m.temp) + ' °C';
   $('#inn').textContent = m.inn == null ? '–' : tal(m.inn) + ' W';
   $('#ut').textContent = m.ut == null ? '–' : tal(m.ut) + ' W';
-  $('#kvar').textContent = n.timmar_kvar == null ? '–' : varaktighet(n.timmar_kvar * 3600);
+  for (const [id, h] of Object.entries(n.timmar_kvar)) $('#kvar' + id).textContent = h == null ? '–' : h === 0 ? 'Nivån är nådd' : varaktighet(h * 3600);
+  $('#kvardatorniva').textContent = `Tid till datorns nivå, ${n.nivaer.dator} %`; $('#kvarstangniva').textContent = `Tid till NAS:ens nivå, ${n.nivaer.stang} %`;
   $('#avst').textContent = n.avstangning ? 'På' : 'Av'; $('#avstdator').textContent = n.datoravstangning ? 'På' : 'Av';
   const saknas = [];
   if (n.status === 'ej-kopplad') saknas.push('Koppla Pecron.');

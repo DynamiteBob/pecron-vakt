@@ -58,11 +58,11 @@ def las_pecron(p):
             "alla": kv}
 
 
-def tid_kvar(pct, stang, kapacitet, ut):
-    """Timmar till avstängningsnivån. 15 procent räknas som förlust i omvandlaren."""
+def tid_kvar(pct, till, kapacitet, ut):
+    """Timmar tills batteriet är nere på nivån till. 15 procent räknas som förlust i omvandlaren."""
     if not ut or ut <= 0:
         return None
-    return max(0, pct - stang) / 100 * kapacitet * 0.85 / ut
+    return max(0, pct - till) / 100 * kapacitet * 0.85 / ut
 
 
 def tidstext(h):
@@ -80,6 +80,7 @@ class Vakt:
     BLIND = 900       # sekunder utan avläsning innan vi larmar om det
     LAGT = 120        # sekunder på avstängningsnivån innan något stängs av
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
+    HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
     MINNE = ("avbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
@@ -94,10 +95,20 @@ class Vakt:
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
         self.laddar = self.sjunker = False
+        self.sista_pct = None             # senaste nivån som godtogs
+        self.tvivel = 0                   # avläsningar i rad med ett orimligt fall
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
     def minne(self):
         return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang")}
+
+    def orimlig(self, pct):
+        """Sant för ett plötsligt fall, till exempel ett tillfälligt nollvärde. Tredje gången i rad godtas det."""
+        if self.sista_pct is not None and pct < self.sista_pct - self.HOPP and self.tvivel < 2:
+            self.tvivel += 1
+            return True
+        self.sista_pct, self.tvivel = pct, 0
+        return False
 
     def steg(self, nu, m, nivaer, skarp, skarp_dator=False):
         if m is None:

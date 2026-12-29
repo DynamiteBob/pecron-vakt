@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -71,6 +71,9 @@ class Overvakning:
             try:
                 m = self.las_pecron(i["pecron"])
                 self.fel = None if m else "Pecron svarade inte."
+                if m and self.v.orimlig(m["pct"]):
+                    logg(f"Batterinivån {m['pct']} % är orimlig och används inte")
+                    m, self.fel = None, "Pecron gav en orimlig batterinivå."
             except Exception as e:
                 self.fel = f"Avläsningen misslyckades ({type(e).__name__})."
             nu = time.time()
@@ -258,7 +261,8 @@ def nu():
                        "FROM matning WHERE ts>?", int(t) - 86400)[0]
     return jsonify(status=status, namn=i["pecron"]["namn"], ts=vakten.senast_ts, fel=vakten.fel,
                    matning={k: m[k] for k in ("pct", "volt", "temp", "inn", "ut")} if m else None,
-                   timmar_kvar=tid_kvar(m["pct"], i["nivaer"]["stang"], i["nivaer"]["kapacitet"], m["ut"]) if m else None,
+                   timmar_kvar={k: tid_kvar(m["pct"], niva, i["nivaer"]["kapacitet"], m["ut"]) if m else None
+                                for k, niva in (("dator", i["nivaer"]["dator"]), ("stang", i["nivaer"]["stang"]), ("tomt", 0))},
                    nivaer=i["nivaer"], dygn=dygn, avstangning=i["avstangning"], skript=las_tid("hjartslag"),
                    provsvar=las_tid("provsvar"), larmvagar=larmvagar(i),
                    datoravstangning=i["datoravstangning"], datorprov=vakten.datorprov,
@@ -298,8 +302,8 @@ def historik_csv():
     ut = io.StringIO()
     w = csv.writer(ut, delimiter=";")
     w.writerow(["tid", "batteri_procent", "lagsta_procent", "volt", "temperatur", "watt_in", "watt_ut"])
-    for x in lager.historik(fran, till, 20000):
-        w.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(x["ts"]))] +
+    for x in lager.historik(fran, till, 20000, INTERVALL):
+        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x["ts"]))] +
                    ["" if x[k] is None else str(round(x[k], 2)).replace(".", ",") for k in ("pct", "pct_min", "volt", "temp", "inn", "ut")])
     return Response("\ufeff" + ut.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=pecron.csv"})
