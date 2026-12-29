@@ -1,7 +1,7 @@
 """Avläsning och bedömning. Skriver aldrig något till Pecron."""
 from collections import deque
 
-INTERVALL = 20       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
+INTERVALL = 10       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
 
 
 class Forbindelse:
@@ -58,11 +58,11 @@ def las_pecron(p):
             "alla": kv}
 
 
-def tid_kvar(pct, stang, kapacitet, ut):
-    """Timmar till avstängningsnivån. 15 procent räknas som förlust i omvandlaren."""
+def tid_kvar(pct, till, kapacitet, ut):
+    """Timmar tills batteriet är nere på nivån till. 15 procent räknas som förlust i omvandlaren."""
     if not ut or ut <= 0:
         return None
-    return max(0, pct - stang) / 100 * kapacitet * 0.85 / ut
+    return max(0, pct - till) / 100 * kapacitet * 0.85 / ut
 
 
 def tidstext(h):
@@ -80,6 +80,8 @@ class Vakt:
     BLIND = 900       # sekunder utan avläsning innan vi larmar om det
     LAGT = 120        # sekunder på avstängningsnivån innan något stängs av
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
+    HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
+    HOPPTID = 60      # sekunder som ett större fall ska hålla i sig innan det godtas
     MINNE = ("avbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
@@ -94,10 +96,21 @@ class Vakt:
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
         self.laddar = self.sjunker = False
+        self.sista_pct = None             # senaste nivån som godtogs
+        self.tvivel = None                # när ett orimligt fall först lästes av
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
     def minne(self):
         return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang")}
+
+    def orimlig(self, nu, pct):
+        """Sant för ett plötsligt fall, till exempel ett tillfälligt nollvärde. Håller det i sig godtas det."""
+        if self.sista_pct is not None and pct < self.sista_pct - self.HOPP:
+            self.tvivel = self.tvivel or nu
+            if nu - self.tvivel < self.HOPPTID:
+                return True
+        self.sista_pct, self.tvivel = pct, None
+        return False
 
     def steg(self, nu, m, nivaer, skarp, skarp_dator=False):
         if m is None:
