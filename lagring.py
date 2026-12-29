@@ -16,7 +16,7 @@ FORVALT = {
     "mottagare": [],                       # {namn, nummer, sms, samtal}
     "samtal": {"forsok": 3, "vantan": 2},  # minuter mellan försöken
     "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048,
-               "volttid": 60},
+               "volt": 55, "volttid": 60},      # E2400LFP: minst 55,7 V fulladdad på nätström, under 55 V direkt vid ett avbrott
     "avstangning": False,
     "datoravstangning": False,
     "steg": {str(n): {"telegram": True, "sms": False} for n in range(90, 0, -10)},     # avisering var tionde procent

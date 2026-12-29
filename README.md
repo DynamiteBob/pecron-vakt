@@ -8,7 +8,7 @@ Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med graf
 
 ## Så bedöms ett strömavbrott
 
-Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför används spänningen. Fulladdad på nätström ligger E2400LFP på minst 55,7 V, och vid ett avbrott faller den under 55 V direkt. Har den varit under 55 V i 60 sekunder utan att Pecron laddar räknas det som strömavbrott. Tiden går att ändra, och 0 stänger av larmet på spänning.
+Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför används spänningen. Fulladdad på nätström ligger E2400LFP på minst 55,7 V, och vid ett avbrott faller den under 55 V direkt. Har den varit under 55 V i 60 sekunder utan att Pecron laddar räknas det som strömavbrott. Både spänningen och tiden går att ändra, och tiden 0 stänger av larmet på spänning.
 
 Som reserv räknas det också som strömavbrott när nivån är 95 % eller lägre, sjunker och inte laddas. Det gäller till exempel om vakten startas under ett avbrott, eller med en modell som har en annan spänning. Med 350 W last tar det ungefär en kvart.
 

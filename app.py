@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -342,6 +342,12 @@ def heltal(v, lagst, hogst, namn):
     return int(v)
 
 
+def decimaltal(v, lagst, hogst, namn):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lagst <= v <= hogst:
+        raise Ogiltigt(f"{namn} ska vara mellan {lagst} och {hogst}.")
+    return round(v, 1)
+
+
 def text(v, namn, langst=200):
     if not isinstance(v, str) or len(v) > langst:
         raise Ogiltigt(f"{namn} är ogiltigt.")
@@ -423,6 +429,7 @@ def spara():
                       "dator": heltal(n["dator"], 5, 99, "Nivån för datorn"),
                       "stang": heltal(n["stang"], 5, 99, "Nivån för avstängning av NAS"),
                       "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten"),
+                      "volt": decimaltal(n.get("volt", i["nivaer"]["volt"]), 10, 60, "Spänningen för strömavbrott"),
                       "volttid": heltal(n.get("volttid", i["nivaer"]["volttid"]), 0, 900, "Tiden för larm på spänning")}
                 i["nivaer"] = ny
             if "avstangning" in j:
