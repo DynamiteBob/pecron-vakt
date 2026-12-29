@@ -16,9 +16,10 @@ NUMMER = re.compile(r"^\+[1-9]\d{6,14}$")
 
 
 class Fel(Exception):
-    def __init__(self, text, slutligt=False):
+    def __init__(self, text, slutligt=False, ansluten=True):
         super().__init__(text)
         self.slutligt = slutligt
+        self.ansluten = ansluten      # falskt när anropet aldrig kom fram
 
 
 def _http(url, data=None, huvuden=None):
@@ -56,14 +57,17 @@ def elks(i, vag, data=None):
         if e.code == 402 or re.search("credit|balance|funds", svar, re.I):
             raise Fel("Saldot hos 46elks räcker inte.", True) from None
         raise Fel(f"46elks svarade: {svar or e.code}", e.code < 500 and e.code != 429) from None
-    except Fel:
-        raise
-    except Exception as e:
+    except urllib.error.URLError as e:        # ingen anslutning: DNS, routern eller internet ligger nere
+        raise Fel(f"Kunde inte nå 46elks ({type(e.reason).__name__}).", ansluten=False) from None
+    except Exception as e:                    # avbrott efter att anropet skickats, samtalet kan ha gått iväg
         raise Fel(f"Kunde inte nå 46elks ({type(e).__name__}).") from None
 
 
 class Larm:
     GILTIGT = 2 * 3600       # äldre utskick än så är inte längre intressanta
+    VANTAR = "väntar på nätet"
+    NATVANTAN = 30           # sekunder mellan försöken att nå 46elks när nätet ligger nere
+    NATFORSOK = 60           # så många sådana försök, ungefär 30 minuter, räknas inte som ringförsök
 
     def __init__(self, lager, sov=time.sleep):
         self.lager, self.sov = lager, sov
@@ -128,20 +132,41 @@ class Larm:
 
     def ring(self, typ, lista, omgang):
         """Ringer mottagarna i tur och ordning tills någon svarar. Ingen hos oss behöver nås från internet."""
-        i = self.lager.installningar()
+        i, natfel = self.lager.installningar(), 0
         for forsok in range(1, i["samtal"]["forsok"] + 1):
             if forsok > 1:
                 self.sov(i["samtal"]["vantan"] * 60)
             for m in lista:
                 if omgang != self.omgang:
                     return
-                status, detalj = self._ett_samtal(self.lager.installningar(), typ, m["nummer"], forsok)
-                self.lager.kor("INSERT INTO utskick(ts,typ,kanal,mottagare,text,status,detalj,forsok) VALUES(?,?,?,?,?,?,?,?)",
-                               int(time.time()), typ, "samtal", m["nummer"], "", status, detalj, forsok)
+                rad = None
+                while True:
+                    start = time.monotonic()
+                    status, detalj = self._ett_samtal(self.lager.installningar(), typ, m["nummer"])
+                    if status != self.VANTAR:
+                        break
+                    if natfel >= self.NATFORSOK:
+                        status = "misslyckades"
+                        break
+                    natfel += 1
+                    if rad is None:
+                        rad = self._samtalsrad(typ, m["nummer"], status, detalj, forsok)
+                    self.sov(max(5, self.NATVANTAN - (time.monotonic() - start)))
+                    if omgang != self.omgang:
+                        self._klar(rad, "avbrutet", "Strömmen kom tillbaka innan 46elks gick att nå")
+                        return
+                if rad is None:
+                    self._samtalsrad(typ, m["nummer"], status, detalj, forsok)
+                else:
+                    self._klar(rad, status, detalj)
                 if status == "svarade" or detalj.endswith("\u200b"):
                     return
 
-    def _ett_samtal(self, i, typ, nummer, forsok):
+    def _samtalsrad(self, typ, nummer, status, detalj, forsok):
+        return self.lager.kor("INSERT INTO utskick(ts,typ,kanal,mottagare,text,status,detalj,forsok) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
+                              int(time.time()), typ, "samtal", nummer, "", status, detalj, forsok)[0]["id"]
+
+    def _ett_samtal(self, i, typ, nummer):
         if not NUMMER.match(i["elks"]["nummer"]):
             return "misslyckades", "Numret att ringa från saknas.\u200b"
         try:
@@ -159,5 +184,7 @@ class Larm:
                     return "inget svar", "Upptaget eller avvisat" if lage == "busy" else ""
             return "okänt", "46elks lämnade inget slutbesked"
         except Fel as e:
+            if not e.ansluten:
+                return self.VANTAR, str(e)
             # Nollbreddstecknet betyder att det inte är lönt att försöka igen.
             return "misslyckades", str(e) + ("\u200b" if e.slutligt else "")
