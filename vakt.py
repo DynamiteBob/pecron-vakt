@@ -66,7 +66,7 @@ def tid_kvar(pct, stang, kapacitet, ut):
 
 
 def tidstext(h):
-    return "" if h is None else f" Cirka {int(h)} h {int(h % 1 * 60)} min kvar till avstängning."
+    return "" if not h else f" Cirka {int(h)} h {int(h % 1 * 60)} min kvar till avstängning."
 
 
 class Vakt:
@@ -75,6 +75,7 @@ class Vakt:
     På nätström visar Pecron 0 W in när batteriet är fullt, så 0 W räcker inte som tecken.
     larma(typ, text) anropas för varje larm, stang_av(nu) när NAS:en ska stängas av.
     dator_lagt är sant medan datorerna ska stängas av. De frågar själva efter det.
+    Nivåerna är oberoende av varandra och kan ligga i vilken ordning som helst.
     """
     BLIND = 900       # sekunder utan avläsning innan vi larmar om det
     LAGT = 120        # sekunder på avstängningsnivån innan något stängs av
@@ -88,6 +89,7 @@ class Vakt:
         self.avbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
         for k in self.MINNE:
             setattr(self, k, bool((minne or {}).get(k)))
+        self.datoromgang = int((minne or {}).get("datoromgang") or 0)     # när datorerna fick signal, 0 om de inte har fått det
         self.lagt_sedan = None            # när nivån nådde avstängningsnivån
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
@@ -95,7 +97,7 @@ class Vakt:
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
     def minne(self):
-        return {k: getattr(self, k) for k in self.MINNE}
+        return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang")}
 
     def steg(self, nu, m, nivaer, skarp, skarp_dator=False):
         if m is None:
@@ -127,7 +129,7 @@ class Vakt:
             self.avbrott = True
             self.larma("avbrott", f"Pecron går på batteri, troligen strömavbrott. Batteri {pct} %.{tid}")
 
-        if not self.halvsagt and nivaer["stang"] < pct <= nivaer["lag"] and sjunker:
+        if not self.halvsagt and pct <= nivaer["lag"] and sjunker:
             self.halvsagt = True
             self.larma("lag", f"Batteriet är nere på {pct} %.{tid} Stäng av det som inte behövs.")
 
@@ -136,6 +138,8 @@ class Vakt:
         elif self.datorlagt_sedan is None:
             self.datorlagt_sedan = nu
         self.dator_lagt = self.datorlagt_sedan is not None and nu - self.datorlagt_sedan >= self.LAGT
+        if self.dator_lagt and not self.datoromgang:
+            self.datoromgang = int(nu)
         if self.dator_lagt and skarp_dator and not self.datorsagt:
             self.datorsagt = True
             self.larma("dator", f"Batteri {pct} %. Datorn får signal om att gå i viloläge nu.")
@@ -153,8 +157,14 @@ class Vakt:
                     "Synologyn stängs av nu." if skarp
                     else "Avstängningen är inte påslagen, så Synologyn fortsätter tills batteriet är tomt."))
 
-        if self.avbrott and (self.laddar or stiger):
-            self.avbrott = self.halvsagt = self.stangsagt = self.datorsagt = False
+        tillbaka = self.laddar or stiger
+        if self.avbrott and tillbaka:
+            self.avbrott = False
             self.larma("tillbaka", f"Strömmen är tillbaka, Pecron laddar. Batteri {pct} %.")
-        if pct >= nivaer["lag"] + 5:
-            self.halvsagt = self.stangsagt = self.datorsagt = False
+        def over(niva): return tillbaka or pct >= min(100, nivaer[niva] + 5)
+        if over("lag"):
+            self.halvsagt = False
+        if over("stang"):
+            self.stangsagt = False
+        if over("dator"):
+            self.datorsagt, self.datoromgang = False, 0

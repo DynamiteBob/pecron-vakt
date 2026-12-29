@@ -19,7 +19,7 @@ Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför rä
 | Strömmen är tillbaka | Telegram |
 | Ingen avläsning på 15 minuter, och när kontakten är tillbaka | Telegram |
 
-Nivåer och larmvägar ändras i gränssnittet.
+Nivåer och larmvägar ändras i gränssnittet. Nivåerna är oberoende av varandra.
 
 ## Installation
 
@@ -55,7 +55,7 @@ NAS:en startas för hand när strömmen är tillbaka.
 
 ## Stänga av datorn
 
-En dator med Windows 10 eller 11 på samma kraftstation kan stängas av vid en egen nivå. Den ska ligga över NAS:ens, eftersom vakten tystnar när NAS:en stängs av.
+En dator med Windows 10 eller 11 på samma kraftstation kan stängas av vid en egen nivå. Lägg den helst över NAS:ens, eftersom vakten tystnar när NAS:en stängs av och datorn då inte får någon signal.
 
 1. Inställningar → Avstängning av dator: kopiera kommandot och kör det i PowerShell på datorn, som vanlig användare.
 2. Tryck på Prova utan att stänga av. En ruta ska visas på datorn.

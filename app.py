@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -408,15 +408,11 @@ def spara():
                                "vantan": heltal(j["samtal"]["vantan"], 1, 30, "Väntetiden")}
             if "nivaer" in j:
                 n = j["nivaer"]
-                ny = {"avbrott": heltal(n["avbrott"], 10, 99, "Nivån för strömavbrott"),
-                      "lag": heltal(n["lag"], 5, 95, "Nivån för lågt batteri"),
-                      "dator": heltal(n["dator"], 6, 95, "Nivån för datorn"),
-                      "stang": heltal(n["stang"], 5, 90, "Nivån för avstängning av NAS"),
+                ny = {"avbrott": heltal(n["avbrott"], 5, 99, "Nivån för strömavbrott"),
+                      "lag": heltal(n["lag"], 5, 99, "Nivån för lågt batteri"),
+                      "dator": heltal(n["dator"], 5, 99, "Nivån för datorn"),
+                      "stang": heltal(n["stang"], 5, 99, "Nivån för avstängning av NAS"),
                       "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten")}
-                if not ny["stang"] < ny["lag"] < ny["avbrott"]:
-                    raise Ogiltigt("Nivåerna ska ligga i ordning: avstängning lägst, sedan lågt batteri och strömavbrott högst.")
-                if not ny["stang"] < ny["dator"] < ny["avbrott"]:
-                    raise Ogiltigt("Datorns nivå ska ligga över NAS:ens, eftersom vakten tystnar när NAS:en stängs av, och under strömavbrott.")
                 i["nivaer"] = ny
             if "avstangning" in j:
                 i["avstangning"] = j["avstangning"] is True
@@ -549,9 +545,8 @@ def dator():
     if prov and prov == str(vakten.datorprov):
         d["prov"] = vakten.datorprov
     farsk = bool(vakten.senast_ts and t - vakten.senast_ts < 300)
-    pagar = lager.kor("SELECT max(id) id FROM avbrott WHERE slut IS NULL")[0]["id"]
     return jsonify(stang=bool(lager.installningar()["datoravstangning"] and vakten.v.dator_lagt and farsk),
-                   avbrott=pagar or 0, pct=vakten.senaste["pct"] if vakten.senaste else None,
+                   avbrott=vakten.v.datoromgang, pct=vakten.senaste["pct"] if vakten.senaste else None,
                    prov=vakten.datorprov if t - vakten.datorprov < 600 else 0)
 
 

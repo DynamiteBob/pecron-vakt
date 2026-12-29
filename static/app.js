@@ -192,6 +192,7 @@ async function visaInstallningar() {
   $('#mottagare').replaceChildren(...inst.mottagare.map(person));
   for (const n of ['forsok', 'vantan']) falt('mottagare', n).value = inst.samtal[n];
   for (const n in inst.nivaer) falt('nivaer', n).value = inst.nivaer[n];
+  nivaobs();
   for (const n in inst.sparas) falt('sparas', n).value = inst.sparas[n];
   falt('avstangning', 'avstangning').checked = inst.avstangning;
   falt('datoravstangning', 'datoravstangning').checked = inst.datoravstangning;
@@ -200,6 +201,13 @@ async function visaInstallningar() {
     ...Object.keys(KANAL).map((k) => { if (t === 'dator' && k === 'samtal') return el('td', { textContent: '–' }); const i = el('input', { type: 'checkbox', checked: v[k], name: `${t}.${k}` }); i.setAttribute('aria-label', `${TYP[t]}: ${KANAL[k]}`); return el('td', {}, i); }))));
   skriptstatus();
 }
+function nivaobs() {                          // nivåerna väljs fritt, men följderna ska synas
+  const n = num('nivaer', 'avbrott', 'dator', 'stang'), t = [];
+  if (n.dator <= n.stang) t.push('NAS:en stängs av före eller samtidigt som datorn. Vakten körs på NAS:en, så datorn får troligen ingen signal då.');
+  if (Math.max(n.dator, n.stang) >= n.avbrott) t.push('En avstängning ligger på eller över nivån för strömavbrott. Den kan då ske även utan strömavbrott, om batteriet sjunker så långt till vardags.');
+  $('#nivaobs').textContent = t.length ? 'Obs! ' + t.join(' ') : 'Nivåerna kan ligga i vilken ordning som helst.';
+}
+form('nivaer').addEventListener('input', nivaobs);
 async function skriptstatus() {
   const n = await api('nu'), ok = n.skript && Date.now() / 1000 - n.skript < 900;
   $('#skript').textContent = ok ? `Skriptet i DSM kördes senast ${tid(n.skript)}.` : 'Skriptet i DSM är inte igång. Lägg in det i Schemaläggaren enligt README.';

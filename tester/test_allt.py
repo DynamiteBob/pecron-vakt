@@ -1,4 +1,5 @@
 """Kör: python -m pytest tester   (kräver flask, waitress och pytest)"""
+import itertools
 import json
 import os
 import sys
@@ -168,7 +169,7 @@ def test_hemligheter_syns_aldrig(k):
 
 
 @pytest.mark.parametrize("j", [
-    {"nivaer": {**N, "avbrott": 40}}, {"nivaer": {**N, "dator": 20}}, {"nivaer": {**N, "dator": 95}}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"}, {"ip": "nas"},
+    {"nivaer": {**N, "avbrott": 100}}, {"nivaer": {**N, "dator": 4}}, {"nivaer": {**N, "stang": "20"}}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"}, {"ip": "nas"},
     {"mottagare": [{"namn": "A", "nummer": "abc", "sms": True, "samtal": True}]}, {"mottagare": [{}]}, {"elks": {"avsandare": "Åäö"}},
     {"samtal": {"forsok": 99, "vantan": 2}}, {"sparas": {"minuter_dagar": 1, "timmar_ar": 5}}, {"telegram": {"token": "x/../y"}}, {"nivaer": 5}])
 def test_ogiltiga_installningar(k, j):
@@ -275,3 +276,19 @@ def test_datorn_fragar(k, monkeypatch):
 
 def test_nyinstallation_andrar_inte_forvalen(k):
     for _ in range(2): assert k.get("/api/installningar").status_code == 200 and k.get("/api/nu").status_code == 200
+
+
+@pytest.mark.parametrize("a,l,d,s", list(itertools.permutations((80, 60, 40, 20))) + [(95, 50, 70, 60)])
+def test_nivaerna_ar_oberoende(k, a, l, d, s):
+    n = {"avbrott": a, "lag": l, "dator": d, "stang": s, "kapacitet": 2048}
+    assert k.put("/api/installningar", json={"nivaer": n}, headers=H).status_code == 200 and A.lager.installningar()["nivaer"] == n
+    larm, omg = [], set()
+    v = Vakt(lambda t, x: larm.append((t, p["pct"])), lambda nu: None, 0)
+    for i, p in enumerate((NORMAL + ner(100, 10) + upp(10, 100)) * 2):
+        v.steg(i * 60, p, n, True, True)
+        if v.dator_lagt: omg.add(v.datoromgang)
+    vantat = {"avbrott": a, "lag": l, "dator": d, "stang": s}
+    for typ, niva in vantat.items():
+        vid = [x for t, x in larm if t == typ]
+        assert len(vid) == 2 and all(niva - 1 <= x <= niva for x in vid), (typ, vid)       # ett larm per avbrott, vid sin egen nivå
+    assert len(omg) == 2 and 0 not in omg and sum(t == "tillbaka" for t, _ in larm) == 2

@@ -131,12 +131,12 @@
 
   <form class="kort" data-del="nivaer">
     <h2>Nivåer</h2>
-    <label>Strömavbrott, procent <input name="avbrott" type="number" min="10" max="99"></label>
+    <label>Strömavbrott, procent <input name="avbrott" type="number" min="5" max="99"></label>
     <p class="dampad">Larmar när batteriet är här, sjunker och inte laddas. Ska ligga under den nivå där Pecron normalt börjar ladda igen.</p>
-    <label>Lågt batteri, procent <input name="lag" type="number" min="5" max="95"></label>
-    <label>Avstängning av dator, procent <input name="dator" type="number" min="6" max="95"></label>
-    <label>Avstängning av NAS, procent <input name="stang" type="number" min="5" max="90"></label>
-    <p class="dampad">Datorns nivå ska ligga över NAS:ens, eftersom vakten tystnar när NAS:en stängs av.</p>
+    <label>Lågt batteri, procent <input name="lag" type="number" min="5" max="99"></label>
+    <label>Avstängning av dator, procent <input name="dator" type="number" min="5" max="99"></label>
+    <label>Avstängning av NAS, procent <input name="stang" type="number" min="5" max="99"></label>
+    <p class="dampad" id="nivaobs" role="status"></p>
     <label>Batteriets kapacitet, Wh <input name="kapacitet" type="number" min="100" max="50000"></label>
     <div class="knappar"><button>Spara</button></div>
     <p class="svar" role="status"></p>
