@@ -115,7 +115,7 @@ class Falsk(BaseHTTPRequestHandler):
 @pytest.fixture(autouse=True)
 def falsk(monkeypatch):
     s = HTTPServer(("127.0.0.1", 0), Falsk)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(.02,), daemon=True).start()
     bas = f"http://127.0.0.1:{s.server_port}"
     monkeypatch.setattr(L, "ELKS", bas); monkeypatch.setattr(L, "TELEGRAM", bas)
     A.larm.sov = lambda s: None
@@ -303,7 +303,7 @@ def test_tillfalligt_nollvarde_larmar_inte(k, monkeypatch):
     klocka = itertools.count(time.time(), A.INTERVALL)
     o = A.Overvakning(lambda p: serie.pop(0))
     monkeypatch.setattr(A.time, "time", lambda: nu[0])
-    monkeypatch.setattr(o, "larma", lambda t, x: larmat.append(t)); o.v.larma = o.larma
+    monkeypatch.setattr(o, "larma", lambda t, x, val=None: larmat.append(t)); o.v.larma = o.larma
     i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.50", auth_key="x"); A.lager.spara_installningar(i)
     nu = [0]
 
@@ -318,7 +318,7 @@ def test_tillfalligt_nollvarde_larmar_inte(k, monkeypatch):
     varv(*[40] * 6)
     assert larmat == []
     varv(40)                                                        # ett verkligt fall godtas efter en minut
-    assert larmat == ["avbrott", "lag"]
+    assert larmat == ["avbrott", "lag", "steg"]
 
 
 def test_tid_kvar_till_varje_niva(k):
@@ -340,3 +340,56 @@ def test_grafen_visar_varje_avlasning_i_sex_timmar(k):
     assert len(ts) > 2100 and {b - a for a, b in zip(ts, ts[1:])} == {10}
     rader = k.get("/api/historik.csv?dagar=0.25").text.splitlines()
     assert len(rader) == len(ts) + 1
+
+
+ALLA = {str(n): {"telegram": True, "sms": n == 50} for n in range(10, 100, 10)}
+
+
+def stega(serie, steglarm=ALLA, minne=None, nivaer=N, skarp=False, dator=False):
+    ut = []
+    v = Vakt(lambda t, x, val=None: t == "steg" and ut.append((x, val)), lambda nu: None, 0, minne)
+    for i, a in enumerate(serie):
+        v.steg(i * 60, a, nivaer, skarp, dator, steglarm)
+    return ut, v
+
+
+def procent(ut): return [int(x.split()[1]) for x, _ in ut]
+
+
+def test_avisering_var_tionde_procent():
+    ut, v = stega(NORMAL + ner(100, 5))
+    assert procent(ut) == list(range(90, 0, -10)) and [val["sms"] for _, val in ut] == [n == 50 for n in range(90, 0, -10)]
+    v = stega(NORMAL + ner(100, 48))[1]
+    assert procent(stega(ner(48, 35), minne=v.minne())[0]) == [40]                          # omstart upprepar inget
+    assert procent(stega(NORMAL + ner(100, 55) + upp(55, 75) + ner(75, 45))[0]) == [90, 80, 70, 60, 70, 60, 50]      # ny urladdning
+    assert procent(stega(NORMAL + ner(100, 80) + [m(81), m(80)] * 10 + ner(80, 70))[0]) == [90, 80, 70]              # nivån hoppar
+    assert procent(stega(ner(100, 85) + [None] * 30 + ner(55, 45))[0]) == [90, 54, 50]     # ett larm efter ett glapp, inte fyra
+    assert procent(stega(NORMAL + ner(100, 5), {**ALLA, "70": {"telegram": False, "sms": False}})[0]) == [90, 80, 60, 50, 40, 30, 20, 10]
+    assert stega(NORMAL * 10 + upp(5, 100))[0] == [] and stega(NORMAL + ner(100, 5), {})[0] == []
+
+
+def test_avisering_visar_tid_till_dator_och_nas():
+    n = {**N, "dator": 70, "stang": 35}
+    ut = [x for x, _ in stega(NORMAL + ner(100, 5), nivaer=n, dator=True)[0]]
+    assert ut[1] == "Batteri 80 %. Datorn stängs av om ca 29 min (70 %). NAS:en når 35 % om ca 2 h 12 min, stängs inte av."
+    assert ut[2].startswith("Batteri 70 %. Datorn har nått sin nivå (70 %). NAS:en når 35 % om ca 1 h 42 min")
+    for skarp, dator in itertools.product((True, False), repeat=2):
+        assert all(len("12:34 " + x) <= 160 for x, _ in stega(NORMAL + ner(100, 5), nivaer=n, skarp=skarp, dator=dator)[0])     # ett SMS
+    utan = stega([{**x, "ut": None} for x in NORMAL + ner(100, 85)], nivaer=n, skarp=True)[0]
+    assert utan[0][0] == "Batteri 90 %. Datorn stängs inte av. NAS:en stängs av vid 35 %."
+
+
+def test_avisering_skickas_pa_valda_vagar(k, monkeypatch):
+    fyll(k); i = A.lager.installningar(); i["pecron"].update(ip="192.168.1.5", auth_key="x"); A.lager.spara_installningar(i)
+    steg = k.get("/api/installningar").json["steg"]
+    assert len(steg) == 9 and all(v == {"telegram": True, "sms": False} for v in steg.values())
+    steg["80"], steg["60"], steg["50"] = {"telegram": True, "sms": True}, {"telegram": False, "sms": False}, {"telegram": True, "sms": True}
+    assert k.put("/api/installningar", json={"steg": steg}, headers=H).status_code == 200
+    assert k.get("/api/installningar").json["steg"] == steg
+    for fel in ({}, 5, {**steg, "80": True}): assert k.put("/api/installningar", json={"steg": fel}, headers=H).status_code == 400
+    klocka = [1_800_000_000.0]; monkeypatch.setattr(A.time, "time", lambda: klocka[0])
+    serie = NORMAL + ner(100, 45); o = A.Overvakning(lambda p: serie.pop(0))
+    while serie: o.ett_varv(); klocka[0] += 60
+    # Vid 50 % går lågt batteri redan ut i Telegram, så där blir det bara SMS.
+    skickat = [(u["typ"], u["kanal"]) for u in A.lager.rader("SELECT typ,kanal FROM utskick WHERE typ IN ('steg','lag') ORDER BY id")]
+    assert skickat == [("steg", "telegram")] * 2 + [("steg", "sms"), ("steg", "telegram"), ("lag", "telegram"), ("steg", "sms")]

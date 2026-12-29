@@ -127,7 +127,7 @@
 
   <form class="kort bred" data-del="larm">
     <h2>Vad ska larma hur</h2>
-    <div class="rulla"><table class="matris"><thead><tr><th>Händelse</th><th>Telegram</th><th>SMS</th><th>Samtal</th></tr></thead><tbody></tbody></table></div>
+    <div class="rulla"><table class="matris" id="larmtabell"><thead><tr><th>Händelse</th><th>Telegram</th><th>SMS</th><th>Samtal</th></tr></thead><tbody></tbody></table></div>
     <div class="knappar"><button>Spara</button></div>
     <p class="svar" role="status"></p>
   </form>
@@ -141,6 +141,14 @@
     <label>Avstängning av NAS, procent <input name="stang" type="number" min="5" max="99"></label>
     <p class="dampad" id="nivaobs" role="status"></p>
     <label>Batteriets kapacitet, Wh <input name="kapacitet" type="number" min="100" max="50000"></label>
+    <div class="knappar"><button>Spara</button></div>
+    <p class="svar" role="status"></p>
+  </form>
+
+  <form class="kort" data-del="steg">
+    <h2>Avisering var tionde procent</h2>
+    <p class="dampad">Skickas en gång per urladdning när batteriet sjunker till nivån, med beräknad tid tills datorn och NAS:en når sina nivåer. Går larmet för strömavbrott eller lågt batteri ut samtidigt skickas bara det.</p>
+    <div class="rulla"><table class="matris" id="stegtabell"><thead><tr><th>Batteri</th><th>Telegram</th><th>SMS</th></tr></thead><tbody></tbody></table></div>
     <div class="knappar"><button>Spara</button></div>
     <p class="svar" role="status"></p>
   </form>

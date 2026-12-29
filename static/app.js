@@ -163,7 +163,7 @@ setInterval(() => uppdatera(false), 5000);
 document.addEventListener('visibilitychange', () => uppdatera(true));
 
 /* ---------- händelser ---------- */
-const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', dator: 'Avstängning av dator', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };
+const TYP = { avbrott: 'Strömavbrott', lag: 'Lågt batteri', steg: 'Batterinivå', dator: 'Avstängning av dator', stang: 'Avstängning av NAS', tillbaka: 'Strömmen är tillbaka', kontakt: 'Ingen kontakt med Pecron', kontakt_ater: 'Kontakten med Pecron är tillbaka', prov: 'Prov' };
 const KANAL = { telegram: 'Telegram', sms: 'SMS', samtal: 'Samtal' };
 async function visaHandelser() {
   let h; try { h = await api('handelser'); } catch { return; }
@@ -198,7 +198,9 @@ async function visaInstallningar() {
   falt('avstangning', 'avstangning').checked = inst.avstangning;
   falt('datoravstangning', 'datoravstangning').checked = inst.datoravstangning;
   $('#datorkommando').textContent = `$f = "$env:TEMP\\pecron-dator.ps1"; Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/DynamiteBob/pecron-vakt/main/pecron-dator.ps1 -OutFile $f; powershell -ExecutionPolicy Bypass -File $f -Adress ${location.origin}`;
-  $('.matris tbody').replaceChildren(...Object.entries(inst.larm).map(([t, v]) => el('tr', {}, el('td', { textContent: TYP[t] }),
+  $('#stegtabell tbody').replaceChildren(...Object.keys(inst.steg).sort((a, b) => b - a).map((n) => el('tr', {}, el('td', { textContent: n + ' %' }),
+    ...['telegram', 'sms'].map((k) => { const i = el('input', { type: 'checkbox', checked: inst.steg[n][k], name: `${n}.${k}` }); i.setAttribute('aria-label', `${n} %: ${KANAL[k]}`); return el('td', {}, i); }))));
+  $('#larmtabell tbody').replaceChildren(...Object.entries(inst.larm).map(([t, v]) => el('tr', {}, el('td', { textContent: TYP[t] }),
     ...Object.keys(KANAL).map((k) => { if (t === 'dator' && k === 'samtal') return el('td', { textContent: '–' }); const i = el('input', { type: 'checkbox', checked: v[k], name: `${t}.${k}` }); i.setAttribute('aria-label', `${TYP[t]}: ${KANAL[k]}`); return el('td', {}, i); }))));
   skriptstatus();
 }
@@ -227,12 +229,14 @@ function person(m = { namn: '', nummer: '', sms: true, samtal: true }) {
 }
 const num = (d, ...n) => Object.fromEntries(n.map((x) => [x, Number(falt(d, x).value)]));
 const str = (d, ...n) => Object.fromEntries(n.map((x) => [x, falt(d, x).value]));
+const kryssen = (tabell) => { const l = {}; $$(tabell + ' input').forEach((i) => { const [t, k] = i.name.split('.'); (l[t] ||= {})[k] = i.checked; }); return l; };
 const DELAR = {
   pecron: () => ({ ip: falt('pecron', 'ip').value }),
   telegram: () => ({ telegram: str('telegram', 'token', 'chatt') }),
   elks: () => ({ elks: str('elks', 'anvandare', 'losenord', 'avsandare', 'nummer', 'ljudbas') }),
   mottagare: () => ({ samtal: num('mottagare', 'forsok', 'vantan'), mottagare: $$('.person').map((p) => ({ namn: $('[name=namn]', p).value, nummer: $('[name=nummer]', p).value, sms: $('[name=sms]', p).checked, samtal: $('[name=samtal]', p).checked })) }),
-  larm: () => { const l = {}; $$('.matris input').forEach((i) => { const [t, k] = i.name.split('.'); (l[t] ||= {})[k] = i.checked; }); return { larm: l }; },
+  larm: () => ({ larm: kryssen('#larmtabell') }),
+  steg: () => ({ steg: kryssen('#stegtabell') }),
   nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet') }),
   sparas: () => ({ sparas: num('sparas', 'minuter_dagar', 'timmar_ar') }),
   datoravstangning: () => ({ datoravstangning: falt('datoravstangning', 'datoravstangning').checked }),

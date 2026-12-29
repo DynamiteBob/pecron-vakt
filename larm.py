@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from base64 import b64encode
 
-IKON = {"avbrott": "🔌", "lag": "🔋", "dator": "💻", "stang": "🛑", "tillbaka": "✅", "kontakt": "⚠️",
+IKON = {"avbrott": "🔌", "lag": "🔋", "steg": "🔋", "dator": "💻", "stang": "🛑", "tillbaka": "✅", "kontakt": "⚠️",
         "kontakt_ater": "✅", "prov": "🔔"}
 ELKS = "https://api.46elks.com"
 TELEGRAM = "https://api.telegram.org"
