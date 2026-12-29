@@ -60,6 +60,9 @@ def test_tatare_avlasning_andrar_inte_tiderna():
     def tatt(serie): return [x for x in serie for _ in range(3)]      # samma förlopp, avläst var 20:e sekund
     for serie in (NORMAL * 48, NORMAL + ner(100, 15) + upp(15, 60), NORMAL + [None] * 30 + NORMAL):
         assert kor(tatt(serie), True, takt=20)[0] == kor(serie, True)[0]
+    for serie in (NORMAL * 48, NORMAL + ner(100, 15) + upp(15, 60), NORMAL + [None] * 30 + NORMAL):
+        assert kor([x for x in serie for _ in range(6)], True, takt=10)[0] == kor(serie, True)[0]
+    assert kor([m(22)] + [m(20)] * 40, True, takt=10)[1][0] == 130
     lag = [m(22)] + [m(20)] * 20
     assert kor(lag, True)[1][0] == 180 and kor(lag, True, takt=20)[1][0] == 140    # två minuter efter första 20 %
     assert kor([m(22)] + [m(20)] * 6, True, takt=20)[1] == []
@@ -297,7 +300,7 @@ def test_nivaerna_ar_oberoende(k, a, l, d, s):
 def test_tillfalligt_nollvarde_larmar_inte(k, monkeypatch):
     fyll(k)
     larmat, serie = [], []
-    klocka = itertools.count(time.time(), 20)
+    klocka = itertools.count(time.time(), A.INTERVALL)
     o = A.Overvakning(lambda p: serie.pop(0))
     monkeypatch.setattr(A.time, "time", lambda: nu[0])
     monkeypatch.setattr(o, "larma", lambda t, x: larmat.append(t)); o.v.larma = o.larma
@@ -309,10 +312,10 @@ def test_tillfalligt_nollvarde_larmar_inte(k, monkeypatch):
         for _ in pct:
             nu[0] = next(klocka); o.ett_varv()
 
-    varv(100, 100, 0, 0, 99, 0, *[99] * 40)
+    varv(100, 100, *[0] * 6, 99, 0, *[99] * 80)
     assert larmat == [] and o.senaste["pct"] == 99
     assert A.lager.rader("SELECT min(pct) p FROM matning")[0]["p"] == 99
-    varv(40, 40)
+    varv(*[40] * 6)
     assert larmat == []
     varv(40)                                                        # ett verkligt fall godtas efter en minut
     assert larmat == ["avbrott", "lag"]
@@ -328,3 +331,12 @@ def test_tid_kvar_till_varje_niva(k):
     assert t["dator"] == 0 and t["stang"] > 0
     A.vakten.senaste = None
     assert set(k.get("/api/nu").json["timmar_kvar"].values()) == {None}
+
+
+def test_grafen_visar_varje_avlasning_i_sex_timmar(k):
+    nu = int(time.time()) // 10 * 10
+    for t in range(nu - 6 * 3600 + 10, nu, A.INTERVALL): A.lager.kor("INSERT OR REPLACE INTO matning VALUES(?,99,53,25,0,350)", t)
+    ts = k.get("/api/historik?dagar=0.25").json["ts"]
+    assert len(ts) > 2100 and {b - a for a, b in zip(ts, ts[1:])} == {10}
+    rader = k.get("/api/historik.csv?dagar=0.25").text.splitlines()
+    assert len(rader) == len(ts) + 1

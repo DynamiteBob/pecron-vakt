@@ -71,7 +71,7 @@ class Overvakning:
             try:
                 m = self.las_pecron(i["pecron"])
                 self.fel = None if m else "Pecron svarade inte."
-                if m and self.v.orimlig(m["pct"]):
+                if m and self.v.orimlig(time.time(), m["pct"]):
                     logg(f"Batterinivån {m['pct']} % är orimlig och används inte")
                     m, self.fel = None, "Pecron gav en orimlig batterinivå."
             except Exception as e:
@@ -292,7 +292,7 @@ def period():
 @app.get("/api/historik")
 def historik():
     fran, till = period()
-    r = lager.historik(fran, till, 1100, INTERVALL) if till - fran <= 6 * 3600 else lager.historik(fran, till)
+    r = lager.historik(fran, till, 2200, INTERVALL) if till - fran <= 6 * 3600 else lager.historik(fran, till)
     return jsonify(fran=fran, till=till, **{k: [x[k] for x in r] for k in ("ts", "pct", "pct_min", "volt", "temp", "inn", "ut")})
 
 

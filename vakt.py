@@ -1,7 +1,7 @@
 """Avläsning och bedömning. Skriver aldrig något till Pecron."""
 from collections import deque
 
-INTERVALL = 20       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
+INTERVALL = 10       # sekunder mellan avläsningarna. Från 25 och uppåt ska anslutningen i stället stängas varje gång.
 
 
 class Forbindelse:
@@ -81,6 +81,7 @@ class Vakt:
     LAGT = 120        # sekunder på avstängningsnivån innan något stängs av
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
     HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
+    HOPPTID = 60      # sekunder som ett större fall ska hålla i sig innan det godtas
     MINNE = ("avbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
@@ -96,18 +97,19 @@ class Vakt:
         self.dator_lagt = False
         self.laddar = self.sjunker = False
         self.sista_pct = None             # senaste nivån som godtogs
-        self.tvivel = 0                   # avläsningar i rad med ett orimligt fall
+        self.tvivel = None                # när ett orimligt fall först lästes av
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
 
     def minne(self):
         return {k: getattr(self, k) for k in (*self.MINNE, "datoromgang")}
 
-    def orimlig(self, pct):
-        """Sant för ett plötsligt fall, till exempel ett tillfälligt nollvärde. Tredje gången i rad godtas det."""
-        if self.sista_pct is not None and pct < self.sista_pct - self.HOPP and self.tvivel < 2:
-            self.tvivel += 1
-            return True
-        self.sista_pct, self.tvivel = pct, 0
+    def orimlig(self, nu, pct):
+        """Sant för ett plötsligt fall, till exempel ett tillfälligt nollvärde. Håller det i sig godtas det."""
+        if self.sista_pct is not None and pct < self.sista_pct - self.HOPP:
+            self.tvivel = self.tvivel or nu
+            if nu - self.tvivel < self.HOPPTID:
+                return True
+        self.sista_pct, self.tvivel = pct, None
         return False
 
     def steg(self, nu, m, nivaer, skarp, skarp_dator=False):
