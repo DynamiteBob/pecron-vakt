@@ -448,3 +448,37 @@ def test_spanningsgransen_gar_att_andra(k):
     for i, (volt, grans) in enumerate(serie):
         o.steg(i * 10, v(volt), {**N, "volt": grans}, False); lage.append(len(larmat))
     assert larmat == ["avbrott"] and lage[41] == 0        # 53 V är över 52 V, och en höjd gräns larmar inte i sig
+
+
+def test_ringer_nar_natet_ar_tillbaka(k, monkeypatch):
+    fyll(k); mott = A.lager.installningar()["mottagare"]; riktig = L.ELKS; sovit = []
+    s = HTTPServer(("127.0.0.1", 0), Falsk); dod = f"http://127.0.0.1:{s.server_port}"; s.server_close()     # ingen lyssnar här
+    rader = lambda: [(u["status"], u["forsok"]) for u in A.lager.rader("SELECT * FROM utskick WHERE kanal='samtal' ORDER BY id")]
+
+    def sov(t):
+        sovit.append(t)
+        if len(sovit) == 20:
+            assert rader() == [("väntar på nätet", 1)]
+            monkeypatch.setattr(L, "ELKS", riktig)
+    monkeypatch.setattr(A.larm, "sov", sov); monkeypatch.setattr(L, "ELKS", dod)
+    A.larm.ring("avbrott", mott, A.larm.omgang)
+    assert rader() == [("svarade", 1)] and all(25 < t <= 30 for t in sovit[:20])
+    assert len([p for p, _ in Falsk.anrop if p == "/a1/calls"]) == 1
+
+    A.lager.kor("DELETE FROM utskick"); sovit.clear(); monkeypatch.setattr(L, "ELKS", dod)          # nätet kommer aldrig tillbaka
+    monkeypatch.setattr(A.larm, "sov", sovit.append)
+    A.larm.ring("avbrott", mott, A.larm.omgang)
+    assert rader() == [("misslyckades", f) for f in (1, 1, 2, 2, 3, 3)] and len(sovit) == 60 + 2
+
+    A.lager.kor("DELETE FROM utskick")                                                             # strömmen kommer tillbaka först
+    monkeypatch.setattr(A.larm, "sov", lambda t: setattr(A.larm, "omgang", A.larm.omgang + 1))
+    A.larm.ring("avbrott", mott, A.larm.omgang)
+    assert rader() == [("avbrutet", 1)]
+
+
+def test_timeout_efter_skickat_samtal_ringer_inte_direkt_igen(k, monkeypatch):
+    fyll(k); sovit = []; monkeypatch.setattr(A.larm, "sov", sovit.append)
+    def http(url, data=None, huvuden=None): raise TimeoutError
+    monkeypatch.setattr(L, "_http", http)
+    A.larm.ring("avbrott", A.lager.installningar()["mottagare"][:1], A.larm.omgang)
+    assert sovit == [120, 120]                                     # vanliga försök, med den inställda väntan
