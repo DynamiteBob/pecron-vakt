@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))

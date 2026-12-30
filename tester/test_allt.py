@@ -340,6 +340,8 @@ def test_grafen_visar_varje_avlasning_i_sex_timmar(k):
     assert len(ts) > 2100 and {b - a for a, b in zip(ts, ts[1:])} == {10}
     rader = k.get("/api/historik.csv?dagar=0.25").text.splitlines()
     assert len(rader) == len(ts) + 1
+    en = k.get("/api/historik?dagar=0.041667").json                 # 1 h
+    assert en["till"] - en["fran"] in (3600, 3601) and len(en["ts"]) >= 355
 
 
 ALLA = {str(n): {"telegram": True, "sms": n == 50} for n in range(10, 100, 10)}
