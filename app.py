@@ -16,7 +16,7 @@ from lagring import Lager
 from larm import NUMMER, Fel, Larm
 from vakt import INTERVALL, Vakt, las_pecron, tid_kvar
 
-VERSION = "1.4.3"
+VERSION = "1.5.0"
 DATA = os.getenv("DATA", "/data")
 SIGNAL = os.getenv("SIGNALMAPP", "/signal")
 lager = Lager(os.path.join(DATA, "vakt.db"))
@@ -267,6 +267,7 @@ def nu():
                        "FROM matning WHERE ts>?", int(t) - 86400)[0]
     return jsonify(status=status, namn=i["pecron"]["namn"], ts=vakten.senast_ts, fel=vakten.fel,
                    matning={k: m[k] for k in ("pct", "volt", "temp", "inn", "ut")} if m else None,
+                   batteridrift=m.get("batteri") if m else None,
                    timmar_kvar={k: tid_kvar(m["pct"], niva, i["nivaer"]["kapacitet"], m["ut"]) if m else None
                                 for k, niva in (("dator", i["nivaer"]["dator"]), ("stang", i["nivaer"]["stang"]), ("tomt", 0))},
                    nivaer=i["nivaer"], dygn=dygn, avstangning=i["avstangning"], skript=las_tid("hjartslag"),
@@ -340,12 +341,6 @@ def heltal(v, lagst, hogst, namn):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lagst <= v <= hogst:
         raise Ogiltigt(f"{namn} ska vara ett heltal mellan {lagst} och {hogst}.")
     return int(v)
-
-
-def decimaltal(v, lagst, hogst, namn):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lagst <= v <= hogst:
-        raise Ogiltigt(f"{namn} ska vara mellan {lagst} och {hogst}.")
-    return round(v, 1)
 
 
 def text(v, namn, langst=200):
@@ -429,8 +424,7 @@ def spara():
                       "dator": heltal(n["dator"], 5, 99, "Nivån för datorn"),
                       "stang": heltal(n["stang"], 5, 99, "Nivån för avstängning av NAS"),
                       "kapacitet": heltal(n["kapacitet"], 100, 50000, "Kapaciteten"),
-                      "volt": decimaltal(n.get("volt", i["nivaer"]["volt"]), 10, 60, "Spänningen för strömavbrott"),
-                      "volttid": heltal(n.get("volttid", i["nivaer"]["volttid"]), 0, 900, "Tiden för larm på spänning")}
+                      "avbrottstid": heltal(n.get("avbrottstid", i["nivaer"]["avbrottstid"]), 0, 900, "Tiden för strömavbrott")}
                 i["nivaer"] = ny
             if "avstangning" in j:
                 i["avstangning"] = j["avstangning"] is True

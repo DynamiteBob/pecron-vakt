@@ -66,6 +66,7 @@ async function visaNu() {
   $('#gransstang').style.left = n.nivaer.stang + '%'; $('#granslag').style.left = n.nivaer.lag + '%'; $('#gransdator').style.left = n.nivaer.dator + '%';
   $('#under').textContent = (n.ts ? `Avläst ${tidsek(n.ts)}. ` : '') + `Strecken visar lågt batteri (${n.nivaer.lag} %) och avstängning av dator (${n.nivaer.dator} %) och NAS (${n.nivaer.stang} %).`;
   $('#volt').textContent = m.volt == null ? '–' : tal(m.volt, 1) + ' V';
+  $('#nat').textContent = n.batteridrift == null ? 'Okänt' : n.batteridrift ? 'Nej' : 'Ja';
   $('#temp').textContent = m.temp == null ? '–' : tal(m.temp) + ' °C';
   $('#inn').textContent = m.inn == null ? '–' : tal(m.inn) + ' W';
   $('#ut').textContent = m.ut == null ? '–' : tal(m.ut) + ' W';
@@ -237,7 +238,7 @@ const DELAR = {
   mottagare: () => ({ samtal: num('mottagare', 'forsok', 'vantan'), mottagare: $$('.person').map((p) => ({ namn: $('[name=namn]', p).value, nummer: $('[name=nummer]', p).value, sms: $('[name=sms]', p).checked, samtal: $('[name=samtal]', p).checked })) }),
   larm: () => ({ larm: kryssen('#larmtabell') }),
   steg: () => ({ steg: kryssen('#stegtabell') }),
-  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet', 'volt', 'volttid') }),
+  nivaer: () => ({ nivaer: num('nivaer', 'avbrott', 'lag', 'dator', 'stang', 'kapacitet', 'avbrottstid') }),
   sparas: () => ({ sparas: num('sparas', 'minuter_dagar', 'timmar_ar') }),
   datoravstangning: () => ({ datoravstangning: falt('datoravstangning', 'datoravstangning').checked }),
   avstangning: () => ({ avstangning: falt('avstangning', 'avstangning').checked }),
