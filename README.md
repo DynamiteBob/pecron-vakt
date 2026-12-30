@@ -4,7 +4,7 @@
 
 Vakten kan inte styra Pecron. Den läser bara.
 
-Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med grafer från tre timmar till ett år, tidigare strömavbrott och skickade larm. Alla inställningar görs där.
+Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med grafer från en timme till ett år, tidigare strömavbrott och skickade larm. Alla inställningar görs där.
 
 ## Så bedöms ett strömavbrott
 
@@ -44,7 +44,7 @@ cd /volume1/docker && git clone https://github.com/DynamiteBob/pecron-vakt.git
 cd pecron-vakt && sudo docker compose up -d --build
 ```
 
-Öppna `http://<NAS:ens adress>:8095` och välj ett lösenord direkt. Tills det är gjort kan vem som helst på nätverket välja det. Gå sedan till Inställningar:
+Öppna `http://<NAS:ens adress>:8095` och välj ett lösenord direkt. Tills det är gjort kan vem som helst på nätverket välja det. Gå sedan till Inställningar. Punkt 1 till 3 finns under Anslutningar, mottagarna under Larm:
 
 1. Pecron: fyll i adressen och logga in med kontot från Pecron-appen. Det behövs en gång, för att hämta den lokala nyckeln. Lösenordet sparas inte.
 2. Telegram: skapa en bot hos @BotFather, öppna den och tryck på Starta. Klistra in nyckeln, spara och tryck på Hitta chatten.
@@ -63,7 +63,7 @@ Containern stänger inte av något själv. Den skriver en signalfil som DSM läs
 1. Kontrollpanelen → Schemaläggaren → Skapa → Schemalagd uppgift → Användardefinierat skript.
 2. Användare `root`, dagligen, upprepa varje minut.
 3. Skript: `sh /volume1/docker/pecron-vakt/stang-av-vid-signal.sh`
-4. Inställningar → Avstängning av NAS: tryck på Prova utan att stänga av. Fungerar det kan du slå på avstängningen.
+4. Inställningar → Avstängning → Avstängning av NAS: tryck på Prova utan att stänga av. Fungerar det kan du slå på avstängningen.
 
 NAS:en startas för hand när strömmen är tillbaka.
 
@@ -71,9 +71,9 @@ NAS:en startas för hand när strömmen är tillbaka.
 
 En dator med Windows 10 eller 11 på samma kraftstation kan stängas av vid en egen nivå. Lägg den helst över NAS:ens, eftersom vakten tystnar när NAS:en stängs av och datorn då inte får någon signal.
 
-1. Inställningar → Avstängning av dator: kopiera kommandot och kör det i PowerShell på datorn, som vanlig användare.
+1. Inställningar → Avstängning → Avstängning av dator: kopiera kommandot och kör det i PowerShell på datorn, som vanlig användare.
 2. Tryck på Prova utan att stänga av. En ruta ska visas på datorn.
-3. Kryssa i Stäng av datorn vid datorns nivå och spara.
+3. Kryssa i Stäng av datorn och spara. Nivån ändras under Inställningar → Larm.
 
 Datorn frågar vakten två gånger i minuten, så ingen port öppnas på den. Vid signal visas en nedräkning på två minuter. Trycker du på Avbryt frågar den inte igen under samma strömavbrott. Annars går datorn i viloläge, så att det som är öppet finns kvar. Saknas viloläge stängs den av, och då försvinner det som inte är sparat. Slå på viloläge med `powercfg /hibernate on` som administratör.
 
