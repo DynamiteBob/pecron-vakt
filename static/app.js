@@ -135,8 +135,8 @@ function visaMarken({ lag, dator, stang }) {
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const GRAFER = [
-  { rubrik: 'Batterinivå', enhet: '%', d: 0, serier: [['pct', 'Nivå', '--bla']], skala: () => [0, 100], stor: true },
-  { rubrik: 'Effekt', enhet: 'W', d: 0, serier: [['ut', 'Ut', '--bla'], ['inn', 'In', '--orange']], noll: true, minst: 50 },
+  { rubrik: 'Effekt', enhet: 'W', d: 0, serier: [['ut', 'Ut', '--bla'], ['inn', 'In', '--orange']], noll: true, minst: 50, stor: true },
+  { rubrik: 'Batterinivå', enhet: '%', d: 0, serier: [['pct', 'Nivå', '--bla']], skala: () => [0, 100] },
   { rubrik: 'Batterispänning', enhet: 'V', d: 1, serier: [['volt', 'Spänning', '--bla']], minst: 2 },
   { rubrik: 'Temperatur', enhet: '°C', d: 0, serier: [['temp', 'Batteriet', '--bla']], minst: 10 },
 ];
