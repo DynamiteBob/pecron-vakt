@@ -154,7 +154,7 @@ $('#tabell').addEventListener('toggle', tabell);
 $('#alla').addEventListener('toggle', async () => { if ($('#alla').open) $('#alla pre').textContent = JSON.stringify(await api('alla-varden'), null, 2); });
 $('#period').addEventListener('click', (h) => { const b = h.target.closest('button'); if (!b) return; dagar = +b.dataset.d;
   $$('#period button').forEach((x) => x.setAttribute('aria-pressed', x === b)); visaGrafer(); });
-// 3 h och 6 h ritas om vid varje ny avläsning, längre perioder en gång i minuten. I bakgrunden vilar sidan och hämtar allt när den visas igen.
+// 1 h, 3 h och 6 h ritas om vid varje ny avläsning, längre perioder en gång i minuten. I bakgrunden vilar sidan och hämtar allt när den visas igen.
 async function uppdatera(allt) {
   if ($('#inne').hidden || $('#oversikt').hidden || document.hidden) return;
   await visaNu();
