@@ -8,15 +8,22 @@ Webbgränssnittet visar batterinivå, spänning, temperatur och effekt, med graf
 
 ## Så bedöms ett strömavbrott
 
-Pecron visar 0 W in när batteriet är fullt, även på nätström. Därför används spänningen. Fulladdad på nätström ligger E2400LFP på minst 55,7 V, och vid ett avbrott faller den under 55 V direkt. Har den varit under 55 V i 60 sekunder utan att Pecron laddar räknas det som strömavbrott. Både spänningen och tiden går att ändra, och tiden 0 stänger av larmet på spänning.
+Pecron visar 0 W in när batteriet är fullt, även på nätström. Spänningen räcker inte heller: Pecron kan sluta hålla batteriet fulladdat, och då sjunker spänningen till drygt 53 V och nivån sakta till 95 % innan den laddar igen.
 
-Som reserv räknas det också som strömavbrott när nivån är 95 % eller lägre, sjunker och inte laddas. Det gäller till exempel om vakten startas under ett avbrott, eller med en modell som har en annan spänning. Med 350 W last tar det ungefär en kvart.
+Vakten använder därför två andra värden från Pecron:
+
+- `ups_status_hm` är sant när det finns inkommande spänning och AC-uttagen är på.
+- `host_packet_current` är strömmen till och från batteriet. På E2400LFP var den omkring -9 A vid 380 W ut under ett avbrott, och högst -0,1 A i vila på nätström.
+
+Står batteriet för lasten i 60 sekunder räknas det som strömavbrott. Tiden går att ändra. Avbrottet är över när Pecron laddar, eller har gått på nätström i 30 sekunder.
+
+Saknas värdena, säger de emot varandra eller är AC-uttagen avstängda går det inte att avgöra. Då används en reserv: nivån är 90 % eller lägre, sjunker och inte laddas.
 
 Avstängning av datorer och NAS styrs bara av batterinivån.
 
 | Händelse | Larmar från början via |
 |---|---|
-| Strömavbrott (spänning i 60 sekunder, eller 95 %) | Telegram, SMS, samtal |
+| Strömavbrott (på batteri i 60 sekunder) | Telegram, SMS, samtal |
 | Lågt batteri (50 %) | Telegram |
 | Var tionde procent, 90 till 10 % | Telegram |
 | Avstängning av dator (30 % i två minuter) | Telegram |

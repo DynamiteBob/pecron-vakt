@@ -15,8 +15,8 @@ FORVALT = {
              "ljudbas": "https://cdn.jsdelivr.net/gh/DynamiteBob/pecron-vakt@main/ljud/"},
     "mottagare": [],                       # {namn, nummer, sms, samtal}
     "samtal": {"forsok": 3, "vantan": 2},  # minuter mellan försöken
-    "nivaer": {"avbrott": 95, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048,
-               "volt": 55, "volttid": 60},      # E2400LFP: minst 55,7 V fulladdad på nätström, under 55 V direkt vid ett avbrott
+    "nivaer": {"avbrott": 90, "lag": 50, "dator": 30, "stang": 20, "kapacitet": 2048,
+               "avbrottstid": 60},              # E2400LFP laddar om vid 95 % på nätström, så reserven avbrott ska ligga lägre
     "avstangning": False,
     "datoravstangning": False,
     "steg": {str(n): {"telegram": True, "sms": False} for n in range(90, 0, -10)},     # avisering var tionde procent
@@ -79,7 +79,14 @@ class Lager:
         self.kor("INSERT OR REPLACE INTO varde VALUES(?,?)", namn, json.dumps(v))
 
     def installningar(self):
-        return sla_ihop(copy.deepcopy(FORVALT), self.las_varde("installningar", {}))
+        sparat = self.las_varde("installningar", {})
+        n = sparat.get("nivaer") or {}
+        if n and "avbrottstid" not in n:           # från 1.4 eller tidigare, då reserven låg på 95 % och larmet gick på spänningen
+            n.pop("volt", None)
+            n["avbrottstid"] = n.pop("volttid", 0) or FORVALT["nivaer"]["avbrottstid"]
+            if n.get("avbrott") == 95:
+                n["avbrott"] = FORVALT["nivaer"]["avbrott"]
+        return sla_ihop(copy.deepcopy(FORVALT), sparat)
 
     def spara_installningar(self, i):
         self.satt_varde("installningar", i)

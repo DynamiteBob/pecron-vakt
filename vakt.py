@@ -41,6 +41,30 @@ class Forbindelse:
 forbindelse = Forbindelse()
 
 
+def pa_batteri(kv, volt, inn, ut):
+    """Sant när Pecron går på batteri, falskt på nätström, None när det inte går att avgöra.
+
+    ups_status_hm följer inkommande spänning, men bara medan AC-uttagen är på. Batteriströmmen är negativ vid urladdning:
+    omkring -9 A vid 380 W ut under ett avbrott, men högst -0,1 A på nätström, även när batteriet vilar.
+    """
+    if (inn or 0) >= 5:
+        return False
+    if kv.get("ac_switch_hm") is False:
+        return None
+    ups = kv.get("ups_status_hm")
+    ups = ups if isinstance(ups, bool) else None
+    try:
+        ampere = float(kv["host_packet_data_jdb"]["host_packet_current"])
+    except (KeyError, TypeError, ValueError):
+        ampere = None
+    if ampere is None or not volt or not ut:
+        return None if ups is None else not ups
+    urladdas = ampere <= -0.3 and -ampere * volt >= 0.3 * ut        # batteriet står för en verklig del av lasten
+    if ups is False and not urladdas:
+        return None                          # värdena säger emot varandra
+    return urladdas
+
+
 def las_pecron(p):
     """Läser Pecron lokalt över wifi. Ger mätvärden, eller None om det inte gick."""
     from constants import SENSOR_FIELDS
@@ -54,10 +78,10 @@ def las_pecron(p):
         temp = float(_get_kv(kv, SENSOR_FIELDS["temperature"]))
     except (TypeError, ValueError):
         temp = None
-    return {"pct": soc, "volt": extract_voltage(kv), "temp": temp,
-            "inn": extract_power(kv, "total_input_power", "ac_input_power", "dc_input_power"),
-            "ut": extract_power(kv, "total_output_power", "ac_output_power", "dc_output_power"),
-            "alla": kv}
+    volt = extract_voltage(kv)
+    inn = extract_power(kv, "total_input_power", "ac_input_power", "dc_input_power")
+    ut = extract_power(kv, "total_output_power", "ac_output_power", "dc_output_power")
+    return {"pct": soc, "volt": volt, "temp": temp, "inn": inn, "ut": ut, "batteri": pa_batteri(kv, volt, inn, ut), "alla": kv}
 
 
 def tid_kvar(pct, till, kapacitet, ut):
@@ -89,9 +113,10 @@ def tiotal(pct):
 
 
 class Vakt:
-    """På batteri = nivån sjunker och Pecron laddar inte. Strömavbrott märks tidigare på att spänningen faller.
+    """Strömavbrott bedöms på Pecrons egna värden, se pa_batteri. Går det inte att avgöra gäller batterinivån som reserv.
 
-    På nätström visar Pecron 0 W in när batteriet är fullt, så 0 W räcker inte som tecken.
+    På nätström visar Pecron 0 W in när batteriet är fullt, och nivån sjunker sakta till 95 % innan den laddar igen.
+    Varken 0 W, spänningen eller en sjunkande nivå räcker därför som tecken.
     larma(typ, text) anropas för varje larm, för typen steg även med vilka larmvägar som gäller.
     stang_av(nu) när NAS:en ska stängas av.
     dator_lagt är sant medan datorerna ska stängas av. De frågar själva efter det.
@@ -100,15 +125,16 @@ class Vakt:
     BLIND = 900       # sekunder utan avläsning innan vi larmar om det
     LAGT = 120        # sekunder på avstängningsnivån innan något stängs av
     GLAPP = 90        # sekunder utan avläsning som gör att den tiden räknas om från början
+    NATTID = 30       # sekunder på nätström, utan laddning, innan avbrottet räknas som över
     HOPP = 5          # procentenheter som nivån inte hinner sjunka mellan två avläsningar
     HOPPTID = 60      # sekunder som ett större fall ska hålla i sig innan det godtas
-    MINNE = ("avbrott", "voltavbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
+    MINNE = ("avbrott", "halvsagt", "stangsagt", "datorsagt", "blind")
 
     def __init__(self, larma, stang_av, nu=0, minne=None):
         self.larma, self.stang_av = larma, stang_av
         self.historik = deque()
         self.sista_avlasning = nu
-        self.avbrott = self.voltavbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
+        self.avbrott = self.halvsagt = self.stangsagt = self.datorsagt = self.blind = False
         for k in self.MINNE:
             setattr(self, k, bool((minne or {}).get(k)))
         self.stegsagt = (minne or {}).get("stegsagt")      # lägsta tiotal som har passerats, None före första avläsningen
@@ -117,9 +143,8 @@ class Vakt:
         self.datorlagt_sedan = None       # samma för datorernas nivå
         self.dator_lagt = False
         self.laddar = self.sjunker = False
-        self.voltgrans = None             # gränsen vid förra avläsningen
-        self.natvolt = False              # spänningen har visat nätström sedan det senaste avbrottet
-        self.voltfall = None              # (tid, procent) när spänningen föll
+        self.batteri_sedan = None         # (tid, procent) när Pecron började gå på batteri
+        self.nat_sedan = None             # när nätströmmen syntes igen
         self.sista_pct = None             # senaste nivån som godtogs
         self.tvivel = None                # när ett orimligt fall först lästes av
         self.sjunkit_sedan = None         # (tid, procent) när nivån började sjunka
@@ -141,7 +166,7 @@ class Vakt:
             if nu - self.sista_avlasning > self.GLAPP:
                 self.lagt_sedan = self.datorlagt_sedan = None
                 self.dator_lagt = False
-                self.voltfall = None
+                self.batteri_sedan = self.nat_sedan = None
             if not self.blind and nu - self.sista_avlasning >= self.BLIND:
                 self.blind = True
                 self.larma("kontakt", "Får ingen kontakt med Pecron. Batteriet övervakas inte just nu.")
@@ -163,23 +188,19 @@ class Vakt:
         stiger = pct > self.historik[0][1]
         tid = tidstext(m, nivaer, skarp, skarp_dator)
 
-        volt = m["volt"] or 0                    # 0 är ett mätfel och säger ingenting
-        grans = nivaer["volt"]
-        if self.voltgrans not in (None, grans):  # en ändrad gräns får inte i sig ge larm, så nätström ska synas på nytt
-            self.natvolt, self.voltfall, self.voltavbrott = False, None, False
-        self.voltgrans = grans
-        if volt >= grans:
-            self.natvolt, self.voltfall = True, None
-        elif self.laddar:
-            self.voltfall = None
-        elif volt and self.natvolt and not self.voltfall:
-            self.voltfall = (nu, pct)
-        if self.voltfall and not self.avbrott and 0 < nivaer["volttid"] <= nu - self.voltfall[0]:
-            self.avbrott = self.voltavbrott = True
-            self.sjunkit_sedan = self.voltfall
+        batteri = m.get("batteri")               # None lämnar tiderna orörda
+        if batteri:
+            self.nat_sedan = None
+            self.batteri_sedan = self.batteri_sedan or (nu, pct)
+        elif batteri is False:
+            self.batteri_sedan = None
+            self.nat_sedan = nu if self.nat_sedan is None else self.nat_sedan
+        if batteri and not self.avbrott and nu - self.batteri_sedan[0] >= nivaer["avbrottstid"]:
+            self.avbrott = True
+            self.sjunkit_sedan = self.batteri_sedan
             self.larma("avbrott", f"Pecron går på batteri, troligen strömavbrott. Batteri {pct} %.{tid}")
 
-        if not self.avbrott and pct <= nivaer["avbrott"] and sjunker:
+        if batteri is None and not self.avbrott and pct <= nivaer["avbrott"] and sjunker:
             self.avbrott = True
             self.larma("avbrott", f"Pecron går på batteri, troligen strömavbrott. Batteri {pct} %.{tid}")
 
@@ -220,9 +241,9 @@ class Vakt:
                     "Synologyn stängs av nu." if skarp
                     else "Avstängningen är inte påslagen, så Synologyn fortsätter tills batteriet är tomt."))
 
-        tillbaka = self.laddar or stiger
-        if self.avbrott and (tillbaka or self.voltavbrott and volt >= grans):
-            self.avbrott = self.voltavbrott = False
+        tillbaka = self.laddar or stiger and not batteri
+        if self.avbrott and (tillbaka or self.nat_sedan is not None and nu - self.nat_sedan >= self.NATTID):
+            self.avbrott = False
             self.larma("tillbaka", f"Strömmen är tillbaka{', Pecron laddar' if tillbaka else ''}. Batteri {pct} %.")
         def over(niva): return tillbaka or pct >= min(100, nivaer[niva] + 5)
         if over("lag"):
